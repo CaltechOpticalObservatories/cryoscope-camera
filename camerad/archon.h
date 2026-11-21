@@ -536,6 +536,7 @@ for (int i=0; i<5; i++) {
         bool is_unp;               //!< should I write unp images?
         bool is_bidirectional;     //!< do alternating channels read out in alternating directions?
         bool is_refsub;            //!< should I subtract the reference channel?
+        double linetime_us;        //!< detector line time in usec, 0 if unknown
         int win_hstart;
         int win_hstop;
         int win_vstart;
@@ -594,6 +595,7 @@ for (int i=0; i<5; i++) {
         long save_unp(std::string args, std::string &retstring);
         long bidirection( std::string args, std::string &retstring );
         long refsub(std::string args, std::string &retstring);
+        long linetime(std::string args, std::string &retstring);
         long fits_compression(std::string args, std::string &retstring);
         static long interface(std::string &iface); //!< get interface type
         long configure_controller(); //!< get configuration parameters

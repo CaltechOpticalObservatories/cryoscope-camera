@@ -808,6 +808,9 @@ void doit(Network::TcpSocket sock) {
         else if ( cmd == CAMERAD_REFSUB ) {
           ret = server.refsub(args, retstring);
         }
+        else if ( cmd == CAMERAD_LINETIME ) {
+          ret = server.linetime(args, retstring);
+        }
         else if ( cmd == CAMERAD_INITIALIZE ) {
           ret = server.initialize(args, retstring);
         }

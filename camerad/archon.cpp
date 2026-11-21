@@ -45,6 +45,7 @@ namespace Archon {
     this->is_unp = true;  // always write unp images for now but add control
     this->is_bidirectional = false; // overridden by BIDIRECTIONAL_READOUT in the config file
     this->is_refsub = false;
+    this->linetime_us = 0;  // unknown until set by LINETIME in the config file or the linetime command
     this->mode_actions["init_rxrvideo"]   = [this](const std::string &m){ return this->mode_init_rxrvideo(m);   };
     this->mode_actions["init_rx"]         = [this]( const std::string &m ) { return this->mode_init_rx( m ); };
     this->mode_actions["init_enhancedrx"] = [this](const std::string &m){ return this->mode_init_enhancedrx(m); };
@@ -263,6 +264,60 @@ namespace Archon {
     return NO_ERROR;
   }
   /***** Archon::Interface::refsub ********************************************/
+
+
+  /***** Archon::Interface::linetime ******************************************/
+  /**
+   * @brief      set/get the detector line time
+   * @details    The line time is the time to clock and read one detector row.
+   *             Modes whose exposure is set by a number of rows use it to
+   *             compute the exposure time. 0 means unknown.
+   * @param[in]  args       input string contains requested line time in usec
+   * @param[out] retstring  return string contains the current line time in usec
+   * @return     ERROR | NO_ERROR | HELP
+   *
+   */
+  long Interface::linetime(std::string args, std::string &retstring) {
+    std::string function = "Archon::Interface::linetime";
+    std::stringstream message;
+
+    // Help
+    //
+    if ( args == "?" || args == "help" ) {
+      retstring = CAMERAD_LINETIME;
+      retstring.append( " [ <usec> ]\n" );
+      retstring.append( "   Set the detector line time in microseconds, used to compute the\n" );
+      retstring.append( "   exposure time of modes whose exposure is a number of rows.\n" );
+      retstring.append( "   0 means unknown. If no argument provided then the current\n" );
+      retstring.append( "   line time is returned.\n" );
+      return HELP;
+    }
+
+    if ( !args.empty() ) {
+      double value=0;
+      size_t pos=0;
+      try {
+        value = std::stod( args, &pos );
+      }
+      catch ( std::invalid_argument & ) { pos = 0; }
+      catch ( std::out_of_range & )     { pos = 0; }
+      if ( pos != args.size() || !( value >= 0 ) ) {
+        logwrite( function, "ERROR invalid argument '" + args + "': expected line time >= 0 usec" );
+        retstring = "invalid_argument";
+        return ERROR;
+      }
+      this->linetime_us = value;
+    }
+
+    message << this->linetime_us;
+    retstring = message.str();
+
+    message.str(""); message << "line time " << this->linetime_us << " usec";
+    logwrite( function, message.str() );
+
+    return NO_ERROR;
+  }
+  /***** Archon::Interface::linetime ******************************************/
 
 
   /***** Archon::Interface::fits_compression **********************************/
