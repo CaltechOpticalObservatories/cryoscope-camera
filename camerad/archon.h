@@ -849,7 +849,7 @@ for (int i=0; i<5; i++) {
         std::map<std::string, std::function<long(const std::string&)>> mode_actions;
 
         long mode_init_rxrvideo  ( const std::string &mode ); //!< CALL action: dual-frame inreg + subtract_reset
-        long mode_init_enhancedrx( const std::string &mode ); //!< CALL action: single-frame inreg
+        long mode_init_rx( const std::string &mode );         //!< CALL action: single-frame inreg
 
         /**
          * generic key=value STL map for Archon commands

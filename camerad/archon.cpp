@@ -46,7 +46,7 @@ namespace Archon {
     this->is_bidirectional = false; // overridden by BIDIRECTIONAL_READOUT in the config file
     this->is_refsub = false;
     this->mode_actions["init_rxrvideo"]   = [this](const std::string &m){ return this->mode_init_rxrvideo(m);   };
-    this->mode_actions["init_enhancedrx"] = [this](const std::string &m){ return this->mode_init_enhancedrx(m); };
+    this->mode_actions["init_rx"]         = [this]( const std::string &m ) { return this->mode_init_rx( m ); };
     this->win_hstart = 0;
     this->win_hstop = 2047;
     this->win_vstart = 0;
@@ -2598,7 +2598,7 @@ namespace Archon {
     if (error==NO_ERROR) error = write_parameter("Start", 1);
     return error;
   }
-  long Interface::mode_init_enhancedrx( const std::string &mode ) {
+  long Interface::mode_init_rx( const std::string &mode ) {
     long error = NO_ERROR;
     this->modemap[mode].subtract_reset = false;  // single frame, no reset to subtract
     if (error==NO_ERROR && (error=this->inreg("10 1 16402"))) std::this_thread::sleep_for(std::chrono::seconds(1));
