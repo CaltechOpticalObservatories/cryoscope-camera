@@ -583,6 +583,7 @@ for (int i=0; i<5; i++) {
                                                     //!< shutdown) so that no command can land between their steps
         std::string longexposeparam; //!< param name to control longexposure in ACF (empty=not supported)
         std::string exposeparam; //!< param name to trigger exposure when set =1
+        std::string rowdeltaparam; //!< param name holding the number of rows between reset and read
 
         std::string shutenableparam; //!< param name to enable shutter open on expose
         int shutenable_enable; //!< the value which enables shutter enable

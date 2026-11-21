@@ -819,6 +819,8 @@ namespace Archon {
 
     this->exposeparam.clear();
     this->longexposeparam.clear();
+    this->rowdeltaparam.clear();
+    this->linetime_us = 0;
     this->trigin_exposeparam.clear();
     this->trigin_untimedparam.clear();
     this->trigin_readoutparam.clear();
@@ -901,6 +903,27 @@ namespace Archon {
         logwrite( function, message.str() );
         this->camera.async.enqueue( message.str() );
         applied++;
+      }
+
+      if ( config.param[entry] == "ROWDELTA_PARAM" ) {                         // ROWDELTA_PARAM
+        this->rowdeltaparam = config.arg[entry];
+        message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+        logwrite( function, message.str() );
+        this->camera.async.enqueue( message.str() );
+        applied++;
+      }
+
+      if ( config.param[entry] == "LINETIME" ) {                               // LINETIME
+        std::string dontcare;
+        if ( this->linetime( config.arg[entry], dontcare ) == ERROR ) {
+          logwrite( function, "NOTICE:ignoring invalid LINETIME="+config.arg[entry]+"--line time is unknown (0)" );
+        }
+        else {
+          message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+          logwrite( function, message.str() );
+          this->camera.async.enqueue( message.str() );
+          applied++;
+        }
       }
 
       if (config.param[entry].compare(0, 19, "TRIGIN_EXPOSE_PARAM")==0) {      // TRIGIN_EXPOSE_PARAM
