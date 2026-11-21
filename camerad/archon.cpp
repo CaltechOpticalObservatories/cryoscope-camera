@@ -4449,6 +4449,11 @@ namespace Archon {
     //
     int frames = this->modemap[mode].frames_per_buffer;
 
+    // A mode with no reset to subtract produces no processed image, so its
+    // unprocessed image is its only output and is always written.
+    //
+    bool save_unp = ( this->is_unp || !this->modemap[mode].subtract_reset );
+
     // Before creating an appropriate PostProcess object, declare a pointer
     // to each possible type, then use bitpix to instantiate the PostProcess
     // object for the needed type.
@@ -4552,7 +4557,7 @@ namespace Archon {
         break;
       case USHORT_IMG:
         file_ushort = std::make_unique<FITS_file<uint16_t>>( ( this->camera.datacube() ? true : false ) );
-        if (this->is_unp) file_ushort_unp = std::make_unique<FITS_file<uint16_t>>( ( this->camera.datacube() ? true : false ) );
+        if (save_unp) file_ushort_unp = std::make_unique<FITS_file<uint16_t>>( ( this->camera.datacube() ? true : false ) );
         break;
       default:
         message.str(""); message << "unsupported bitpix type " << camera_info.bitpix;
@@ -4671,7 +4676,7 @@ namespace Archon {
     }
 
     // Always deinterlace first frame.
-    // Write here only if is_unp set to write unprocessed images.
+    // Write here only if save_unp is set.
     //
     switch (camera_info.bitpix) {
       case FLOAT_IMG:
@@ -4684,7 +4689,7 @@ namespace Archon {
         // de-interlace
         postproc_float->deinterlace(typed_image, this->ring_index);
         // write unprocessed frame if requested
-        if ( this->is_unp ) postproc_float->write_unp( unp_info, *file_float_unp, this->ring_index );
+        if ( save_unp ) postproc_float->write_unp( unp_info, *file_float_unp, this->ring_index );
         delete [] typed_image;
         break;
       }
@@ -4696,7 +4701,7 @@ namespace Archon {
         // de-interlace
         postproc_short->deinterlace(typed_image, this->ring_index);
         // write unprocessed frame if requested
-        if ( this->is_unp ) postproc_short->write_unp( unp_info, *file_short_unp, this->ring_index );
+        if ( save_unp ) postproc_short->write_unp( unp_info, *file_short_unp, this->ring_index );
         delete [] typed_image;
         break;
       }
@@ -4708,7 +4713,7 @@ namespace Archon {
         // de-interlace
         postproc_ushort->deinterlace(typed_image, this->ring_index);
         // write unprocessed frame if requested
-        if ( this->is_unp ) postproc_ushort->write_unp( unp_info, *file_ushort_unp, this->ring_index );
+        if ( save_unp ) postproc_ushort->write_unp( unp_info, *file_ushort_unp, this->ring_index );
         delete [] typed_image;
         break;
       }
@@ -4826,7 +4831,7 @@ simplify for cryoscope *****/
             // write the CDS frame
 //          this->typed_write_frame( cdsframe, *file_float );
             // write the unprocessed frame if requested
-            if ( this->is_unp ) postproc_float->write_unp( unp_info, *file_float_unp, this->ring_index );
+            if ( save_unp ) postproc_float->write_unp( unp_info, *file_float_unp, this->ring_index );
             delete [] typed_image;
             break;
           }
@@ -4847,7 +4852,7 @@ simplify for cryoscope *****/
             // write the CDS frame
 //          this->typed_write_frame( cdsframe, *file_short );
             // write the unprocessed frame if requested
-            if ( this->is_unp ) postproc_short->write_unp( unp_info, *file_short_unp, this->ring_index );
+            if ( save_unp ) postproc_short->write_unp( unp_info, *file_short_unp, this->ring_index );
             delete [] typed_image;
             break;
           }
@@ -4868,7 +4873,7 @@ simplify for cryoscope *****/
             // write the CDS frame
 //          this->typed_write_frame( cdsframe, *file_ushort );
             // write the unprocessed frame if requested
-            if ( this->is_unp ) postproc_ushort->write_unp( unp_info, *file_ushort_unp, this->ring_index );
+            if ( save_unp ) postproc_ushort->write_unp( unp_info, *file_ushort_unp, this->ring_index );
             delete [] typed_image;
             break;
           }
