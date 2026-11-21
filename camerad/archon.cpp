@@ -4564,8 +4564,9 @@ namespace Archon {
         this->camera.log_error( function, message.str() );
         return ERROR;
     }
-    // CDS (subtracted) file only when this mode subtracts a reset frame
-    if ( this->modemap[mode].subtract_reset )
+    // CDS (subtracted) file only when this mode subtracts a reset frame and
+    // there is more than one frame (the first frame has no reset before it)
+    if ( this->modemap[mode].subtract_reset && nseq - this->camera_info.num_pre_exposures > 1 )
       file_cds = std::make_unique<FITS_file<int32_t>>( ( this->camera.datacube() ? true : false ) );
 
     // **********************************
