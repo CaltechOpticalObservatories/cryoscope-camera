@@ -840,6 +840,7 @@ for (int i=0; i<5; i++) {
             tapinfo_t tapinfo;
             int frames_per_buffer;              //!< derived from PIXELCOUNT in set_camera_mode
             bool subtract_reset;                //!< CDS: 2nd frame is a reset to subtract; set by a CALL action
+            bool exposure_time_effective;       //!< exposure is row delta x line time, not exptime; set by a CALL action
             std::vector<std::string> callbacks; //!< CALL: function keys, run on mode select
         } modeinfo_t;
 
@@ -850,6 +851,7 @@ for (int i=0; i<5; i++) {
 
         long mode_init_rxrvideo  ( const std::string &mode ); //!< CALL action: dual-frame inreg + subtract_reset
         long mode_init_rx( const std::string &mode );         //!< CALL action: single-frame inreg
+        long mode_init_enhancedrx( const std::string &mode ); //!< CALL action: single-frame inreg + exposure_time_effective
 
         /**
          * generic key=value STL map for Archon commands

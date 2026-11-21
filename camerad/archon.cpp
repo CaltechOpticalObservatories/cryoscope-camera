@@ -47,6 +47,7 @@ namespace Archon {
     this->is_refsub = false;
     this->mode_actions["init_rxrvideo"]   = [this](const std::string &m){ return this->mode_init_rxrvideo(m);   };
     this->mode_actions["init_rx"]         = [this]( const std::string &m ) { return this->mode_init_rx( m ); };
+    this->mode_actions["init_enhancedrx"] = [this](const std::string &m){ return this->mode_init_enhancedrx(m); };
     this->win_hstart = 0;
     this->win_hstop = 2047;
     this->win_vstart = 0;
@@ -1988,8 +1989,9 @@ namespace Archon {
             message.str(""); message << "detected mode: " << mode; logwrite(function, message.str());
             this->modemap[mode].rawenable=-1;    // initialize to -1, require it be set somewhere in the ACF
                                                  // this also ensures something is saved in the modemap for this mode
-            this->modemap[mode].frames_per_buffer = 1;     // overridden from PIXELCOUNT in set_camera_mode
-            this->modemap[mode].subtract_reset    = false; // safe default; a CALL action may set true
+            this->modemap[mode].frames_per_buffer       = 1;     // overridden from PIXELCOUNT in set_camera_mode
+            this->modemap[mode].subtract_reset          = false; // safe default; a CALL action may set true
+            this->modemap[mode].exposure_time_effective = false; // safe default; a CALL action may set true
             this->modemap[mode].callbacks.clear();
           }
 
@@ -2601,6 +2603,18 @@ namespace Archon {
   long Interface::mode_init_rx( const std::string &mode ) {
     long error = NO_ERROR;
     this->modemap[mode].subtract_reset = false;  // single frame, no reset to subtract
+    if (error==NO_ERROR && (error=this->inreg("10 1 16402"))) std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (error==NO_ERROR && (error=this->inreg("10 1 20497"))) std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
+    return error;
+  }
+  long Interface::mode_init_enhancedrx( const std::string &mode ) {
+    long error = NO_ERROR;
+    this->modemap[mode].subtract_reset          = false;  // single frame, no reset to subtract
+    this->modemap[mode].exposure_time_effective = true;   // exposure is row delta x line time, not exptime
     if (error==NO_ERROR && (error=this->inreg("10 1 16402"))) std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
