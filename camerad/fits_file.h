@@ -841,6 +841,23 @@ private:
     
     // Write the header keys to the FITS header
     try {
+      // Iterate through the system- and user-defined FITS keyword databases and
+      // add them to the primary header. These go first so that the keys written
+      // below, which describe this particular file (such as FILENAME), replace
+      // any of the same name.
+      //
+      Common::FitsKeys::fits_key_t::iterator keyit;
+      for (keyit  = camera_info.systemkeys.keydb.begin();
+           keyit != camera_info.systemkeys.keydb.end();
+           keyit++) {
+        this->add_key( true, keyit->second.keyword, keyit->second.keytype, keyit->second.keyvalue, keyit->second.keycomment );
+      }
+      for (keyit  = camera_info.userkeys.keydb.begin();
+           keyit != camera_info.userkeys.keydb.end();
+           keyit++) {
+        this->add_key( true, keyit->second.keyword, keyit->second.keytype, keyit->second.keyvalue, keyit->second.keycomment );
+      }
+
       // Add timestamp for the image
       this->pFits->pHDU().addKey("DATE-OBS", timestamp, "Time of observation");
 
@@ -998,6 +1015,76 @@ private:
     }
   }
   /**************** FITS_file::make_cube_header ****************/
+
+
+  void add_primary_key( std::string keyword, std::string type, std::string value, std::string comment ) {
+    add_key( true, keyword, type, value, comment );
+  }
+  void add_extension_key( std::string keyword, std::string type, std::string value, std::string comment ) {
+    add_key( false, keyword, type, value, comment );
+  }
+  void add_key( bool isprimary, std::string keyword, std::string type, std::string value, std::string comment ) {
+    const std::string function("FITS_file::add_key");
+    std::stringstream message;
+
+    try {
+      if (type.compare("BOOL") == 0) {
+        bool boolvalue = ( value == "T" ? true : false );
+        ( isprimary ? this->pFits->pHDU().addKey( keyword, boolvalue, comment )
+                    : this->imageExt->addKey( keyword, boolvalue, comment ) );
+      }
+      else if (type.compare("INT") == 0) {
+        ( isprimary ? this->pFits->pHDU().addKey(keyword, std::stoi(value), comment)
+                    : this->imageExt->addKey( keyword, std::stoi(value), comment ) );
+      }
+      else if (type.compare("LONG") == 0) {
+        ( isprimary ? this->pFits->pHDU().addKey(keyword, std::stol(value), comment)
+                    : this->imageExt->addKey( keyword, std::stol(value), comment ) );
+      }
+      else if (type.compare("FLOAT") == 0) {
+        ( isprimary ? this->pFits->pHDU().addKey(keyword, std::stof(value), comment)
+                    : this->imageExt->addKey( keyword, std::stof(value), comment ) );
+      }
+      else if (type.compare("DOUBLE") == 0) {
+        ( isprimary ? this->pFits->pHDU().addKey(keyword, std::stod(value), comment)
+                    : this->imageExt->addKey( keyword, std::stod(value), comment ) );
+      }
+      else if (type.compare("STRING") == 0) {
+        ( isprimary ? this->pFits->pHDU().addKey(keyword, value, comment)
+                    : this->imageExt->addKey( keyword, value, comment ) );
+      }
+      else {
+        message.str(""); message << "ERROR unknown type: " << type << " for user keyword: " << keyword << "=" << value
+                                 << ": expected {INT,LONG,FLOAT,DOUBLE,STRING,BOOL}";
+        logwrite(function, message.str());
+      }
+    }
+    // There could be an error converting a value to INT or FLOAT with stoi or stof,
+    // in which case save the keyword as a STRING.
+    //
+    catch ( std::invalid_argument & ) {
+      message.str(""); message << "ERROR: unable to convert value " << value;
+      logwrite( function, message.str() );
+      if (type.compare("STRING") != 0) {
+        ( isprimary ? this->pFits->pHDU().addKey(keyword, value, comment)
+                    : this->imageExt->addKey( keyword, value, comment ) );
+      }
+    }
+    catch ( std::out_of_range & ) {
+      message.str(""); message << "ERROR: value " << value << " out of range";
+      logwrite( function, message.str() );
+      if (type.compare("STRING") != 0) {
+        ( isprimary ? this->pFits->pHDU().addKey(keyword, value, comment)
+                    : this->imageExt->addKey( keyword, value, comment ) );
+      }
+    }
+    catch (CCfits::FitsError & err) {
+      message.str(""); message << "ERROR adding key " << keyword << "=" << value << " / " << comment << " (" << type << ")"
+                               << " to " << ( isprimary ? "primary" : "extension" ) << " :"
+                               << err.message();
+      logwrite(function, message.str());
+    }
+  }
   
   
 public:
