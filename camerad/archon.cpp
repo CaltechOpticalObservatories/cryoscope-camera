@@ -4363,6 +4363,69 @@ namespace Archon {
   /**************** Archon::Interface::add_filename_key ***********************/
 
 
+  /***** Archon::Interface::add_effective_exptime_keys ************************/
+  /**
+   * @brief      add effective exposure time keys to the given camera info
+   * @details    For modes whose exposure is a number of rows rather than a
+   *             timed integration, the exposure time is the row delta, read
+   *             from the ACF parameter named by ROWDELTA_PARAM, times the line
+   *             time. The keys go into the systemkeys of the given Information
+   *             object only, so that they do not carry over into other exposures.
+   *             Keys that cannot be computed are omitted, with a notice.
+   * @param[in]  info  Camera::Information object to receive the keys
+   *
+   */
+  void Interface::add_effective_exptime_keys( Camera::Information &info ) {
+    std::string function = "Archon::Interface::add_effective_exptime_keys";
+    std::stringstream message;
+
+    if ( this->rowdeltaparam.empty() ) {
+      logwrite( function, "NOTICE:ROWDELTA_PARAM not defined in configuration file--exposure time unknown" );
+      return;
+    }
+
+    std::string value;
+    if ( this->read_parameter( this->rowdeltaparam, value ) != NO_ERROR ) {
+      logwrite( function, "NOTICE:unable to read "+this->rowdeltaparam+"--exposure time unknown" );
+      return;
+    }
+
+    long rowdelta;
+    try {
+      rowdelta = std::stol( value );
+    }
+    catch ( std::exception & ) {
+      logwrite( function, "NOTICE:invalid "+this->rowdeltaparam+"="+value+"--exposure time unknown" );
+      return;
+    }
+
+    message << "ROWDELTA=" << rowdelta << "// rows between reset and read (" << this->rowdeltaparam << ")";
+    info.systemkeys.addkey( message.str() );
+
+    if ( !( this->linetime_us > 0 ) ) {
+      logwrite( function, "NOTICE:line time unknown--exposure time not computed" );
+      info.systemkeys.keydb.erase( "EXPTIME" );  // the commanded exposure time does not apply to this mode
+      return;
+    }
+
+    message.str(""); message << "LINETIME=" << this->linetime_us << "// line time in usec";
+    info.systemkeys.addkey( message.str() );
+
+    // EXPTIME is in the same unit as the exptime command uses, so that the
+    // keyword means the same thing in every mode
+    //
+    double exptime = rowdelta * this->linetime_us / ( info.exposure_time.unit()=="s" ? 1.0e6 : 1.0e3 );
+    message.str(""); message << "EXPTIME=" << exptime << "// effective exposure time in "
+                             << info.exposure_time.unit() << " (ROWDELTA x LINETIME)";
+    info.systemkeys.addkey( message.str() );
+
+    message.str(""); message << "effective exposure time " << exptime << " " << info.exposure_time.unit()
+                             << " = " << rowdelta << " rows x " << this->linetime_us << " usec";
+    logwrite( function, message.str() );
+  }
+  /***** Archon::Interface::add_effective_exptime_keys ************************/
+
+
   /***** Archon::Interface::get_status_key ************************************/
   /**
    * @brief      get value for the indicated key from the Archon "STATUS" string
@@ -4681,7 +4744,10 @@ namespace Archon {
       message.str(""); message << "pre-exposure " << expcount << " of " << this->camera_info.num_pre_exposures;
       logwrite( function, message.str() );
 
-      if ( this->camera_info.exposure_time.value() != 0 ) {         // wait for the exposure delay to complete (if there is one)
+      // wait for the exposure delay to complete (if there is one), except in modes
+      // whose exposure is a number of rows, which have no exposure delay
+      //
+      if ( this->camera_info.exposure_time.value() != 0 && !this->modemap[mode].exposure_time_effective ) {
         error = this->wait_for_exposure();
         if ( error != NO_ERROR ) {
           logwrite( function, "ERROR: waiting for pre-exposure" );
@@ -4719,6 +4785,8 @@ namespace Archon {
     logwrite(function, "exposure started");
 
     this->camera_info.systemkeys.keydb = this->systemkeys.keydb;    // copy the systemkeys database object into camera_info
+
+    if ( this->modemap[mode].exposure_time_effective ) this->add_effective_exptime_keys( this->camera_info );
 
     if (this->camera.writekeys_when=="before") this->copy_keydb();  // copy the ACF and userkeys database into camera_info
 
@@ -4866,7 +4934,10 @@ namespace Archon {
         }
 simplify for cryoscope *****/
 
-        if ( this->camera_info.exposure_time.value() != 0 ) {           // wait for the exposure delay to complete (if there is one)
+        // wait for the exposure delay to complete (if there is one), except in modes
+        // whose exposure is a number of rows, which have no exposure delay
+        //
+        if ( this->camera_info.exposure_time.value() != 0 && !this->modemap[mode].exposure_time_effective ) {
           error = this->wait_for_exposure();
           if ( error != NO_ERROR ) {
             logwrite( function, "ERROR: waiting for exposure" );

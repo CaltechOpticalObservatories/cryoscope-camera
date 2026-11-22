@@ -660,6 +660,7 @@ for (int i=0; i<5; i++) {
         long get_configmap_value(std::string key_in, T &value_out);
 
         void add_filename_key();
+        void add_effective_exptime_keys( Camera::Information &info );
 
         long get_status_key( std::string key, std::string &value );     /// get value for indicated key from STATUS string
 
