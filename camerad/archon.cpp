@@ -2684,7 +2684,7 @@ namespace Archon {
     if (error==NO_ERROR && (error=this->inreg("10 1 16402"))) std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
-    if (error==NO_ERROR && (error=this->inreg("10 1 20497"))) std::this_thread::sleep_for(std::chrono::seconds(1));
+    if (error==NO_ERROR && (error=this->inreg("10 1 20480"))) std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
     return error;
