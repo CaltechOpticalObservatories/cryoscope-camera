@@ -669,6 +669,11 @@ private:
             if (this->cache_mutex.try_lock_for(boost::chrono::milliseconds(1))){
               boost::lock_guard<boost::timed_mutex> lock(this->cache_mutex,
                                                          boost::adopt_lock_t());
+              // The cache size used for this loop was read without the lock,
+              // so stop if the cache is empty
+              if (this->cube_cache.size() == 0){
+                break;
+              }
               this->cube_frames.push_back(this->cube_cache[0]);
               this->cube_cache.pop_front();
             }
