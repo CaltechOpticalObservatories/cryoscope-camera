@@ -690,7 +690,7 @@ private:
       if (this->cube_frames.size() == 0){
         // Time out to save resources, this should be fast enough for data
         // acquisition expected by this system
-        timeout(0.00001);
+        boost::this_thread::sleep_for(boost::chrono::microseconds(10));
         // Check flags and set an exit flag if the image process is complete and
         // all images have been written out.
         if (this->last_image == true && this->cube_frames.size() == 0 &&
