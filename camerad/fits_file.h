@@ -682,6 +682,7 @@ private:
         catch ( std::exception &e ) {
           message.str(""); message << "ERROR exception occured: " << e.what();
           logwrite( function, message.str() );
+          message.str("");
         }
       }
       
