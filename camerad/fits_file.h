@@ -752,7 +752,7 @@ private:
         this->total_frames++;
 
         // Add size of the new frame to the size of the cube
-        this->cube_size += this->cube_frames[0].camera_info.image_memory;
+        this->cube_size += this->cube_frames[0].camera_info.image_size * sizeof(T);
         
         this->cube_frames.pop_front();
       }
