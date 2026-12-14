@@ -311,16 +311,15 @@ private:
                         pixel scales, detector information
    \param [timestamp] The timestamp when the image was taken
    \param [sequence] A sequence number if the image is one in a sequence
-   \param [compress] Compression to use on the image (NONE is default)
-   \note None.
+   \note Compression is taken from camera_info.fits_compression_code.
    */
   int open_file(Camera::Information & camera_info,
-                std::string & timestamp, int sequence,
-                int compress = FITS_COMPRESSION_NONE)
+                std::string & timestamp, int sequence)
   {
     // Set the function information for logging
     std::string function("FITS_file::open_file");
     std::stringstream message;
+    int compress = camera_info.fits_compression_code;
     
     message << "opening FITS file image for " << camera_info.image_name;
     logwrite(function, message.str());
@@ -550,11 +549,9 @@ private:
    \param [sequence] A sequence number if the image is one in a sequence
    \param [camera_info] The camera_info class holds image parameters such as
       size, pixel scales, detector information
-   \param [compress] Compression to use on the image (NONE is default)
    */
   int write_single_image(T * data, std::string timestamp, int sequence,
-                         Camera::Information camera_info,
-                         int compress = FITS_COMPRESSION_NONE)
+                         Camera::Information camera_info)
   {
     // Set the function information for logging
     std::string function("FITS_file::write_single_image");
@@ -564,7 +561,7 @@ private:
     CCfits::FITS::setVerboseMode(true);
     
     // Open the FITS file
-    if (this->open_file(camera_info, timestamp, sequence, compress) != NO_ERROR){
+    if (this->open_file(camera_info, timestamp, sequence) != NO_ERROR){
       message << "ERROR failed to open FITS file \"" << camera_info.image_name << "\", aborting";
       logwrite(function, message.str());
       return(ERROR);
@@ -704,7 +701,7 @@ private:
       if (this->file_open == false){
         logwrite(function, "opening a new cube file...");
         error = this->open_file(this->open_info, this->open_timestamp,
-                                this->open_sequence, this->compression);
+                                this->open_sequence);
         if (error != NO_ERROR){
           message << "ERROR failed to open FITS file \"" << this->fits_name
                   << "\", error code: " << error;
@@ -1197,12 +1194,10 @@ public:
    \param [sequence] A sequence number if the image is one in a sequence
    \param [camera_info] The camera_info class holds image parameters such as size,
                         pixel scales, detector information
-   \param [compress] FITS compression to use on the data file
    \return ERROR if there is a failure, NO_ERROR on success
    */
   int write_image(T * data, std::string timestamp, int sequence,
-                  Camera::Information camera_info,
-                  int compress = FITS_COMPRESSION_NONE)
+                  Camera::Information camera_info)
   {
     std::string function("FITS_file::write_image");
     std::stringstream message;
@@ -1214,7 +1209,7 @@ public:
       // Open the file if it's not already open
       if (this->file_open == false  && this->cube_thread_running == false){
         logwrite(function, "opening the cube file for writing...");
-        error = this->open_file(camera_info, timestamp, sequence, compress);
+        error = this->open_file(camera_info, timestamp, sequence);
         if (error != NO_ERROR){
           message << "ERROR failed to open FITS file \"" << this->fits_name <<"\"";
           logwrite(function, message.str());
@@ -1234,8 +1229,7 @@ public:
 
     // Write a single frame FITS image
     else {
-      error = this->write_single_image(data, timestamp, sequence, camera_info,
-                                       compress);
+      error = this->write_single_image(data, timestamp, sequence, camera_info);
       if (error != NO_ERROR){
         message << "ERROR failed to write FITS file " << this->fits_name;
         logwrite(function, message.str());

@@ -512,8 +512,7 @@ for (int i=0; i<5; i++) {
           fits_file.write_image( buffer,
                                  get_timestamp(),
                                  fits_info.extension-1,
-                                 fits_info,
-                                 fits_info.fits_compression_code );
+                                 fits_info );
         }
 
         Config config;
