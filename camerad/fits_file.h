@@ -1117,6 +1117,13 @@ public:
    This is the destructor for the FITS file class.
    */
   ~FITS_file(){
+    // The cube thread is still running only if complete() was never called,
+    // e.g. an exposure that ended early; finish the cube here rather than
+    // leave the thread running on a destroyed object
+    if (this->fits_cube_thread.joinable()){
+      logwrite("FITS_file::~FITS_file", "cube was not completed, completing it now");
+      this->complete();
+    }
   };
   /**************** FITS_file::~FITS_file ****************/
 
