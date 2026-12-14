@@ -674,7 +674,7 @@ private:
               if (this->cube_cache.size() == 0){
                 break;
               }
-              this->cube_frames.push_back(this->cube_cache[0]);
+              this->cube_frames.push_back(std::move(this->cube_cache[0]));
               this->cube_cache.pop_front();
             }
           }
@@ -1227,7 +1227,7 @@ public:
                                 sequence, camera_info);
 
       boost::unique_lock<boost::timed_mutex> lock(this->cache_mutex);
-      this->cube_cache.push_back(frame);
+      this->cube_cache.push_back(std::move(frame));
       boost::timed_mutex *m = lock.release();
       m->unlock();
     }
