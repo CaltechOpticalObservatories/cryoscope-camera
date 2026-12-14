@@ -420,6 +420,7 @@ private:
         this->open_sequence = sequence;
         this->open_timestamp = timestamp;
         this->run_cube_thread = true;
+        this->last_image = false;
         this->fits_cube_thread = boost::thread(&FITS_file::write_cube_thread,
                                                this);
       }
@@ -641,7 +642,6 @@ private:
     // Set some initial values for parameters used in writing the thread
     bool finished = false;
     this->cube_size = 0;
-    this->last_image = false;
     this->total_frames = 0;
 
     // Loop until the flag to finish processing is set
