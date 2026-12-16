@@ -722,7 +722,10 @@ void doit(Network::TcpSocket sock) {
                     ret = NO_ERROR;
                     sock.Write(server.camera_info.current_observing_mode);
                     sock.Write(" ");
-                } else ret = ERROR; // no mode selected returns an error
+                } else {
+                    server.camera.log_error(function, server.firmwareloaded ? "no mode selected" : "no firmware loaded");
+                    ret = ERROR;
+                }
             } else ret = server.set_camera_mode(args);
         } else if (cmd == "getp") {
             ret = server.get_parameter(args, retstring);
