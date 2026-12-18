@@ -947,6 +947,11 @@ private:
       this->imageExt->addKey("ARCH_TS", static_cast<long>(camera_info.frame_timestamp), "[10 ns] Archon time stamp at start of readout");
       this->imageExt->addKey("DATE-BEG", camera_info.frame_time, "Start of frame readout");
 
+      // The true integration time is set only for CDS frames.
+      if ( camera_info.truitime > 0 ) {
+        this->imageExt->addKey("TRUITIME", camera_info.truitime, "True integration time in seconds (calculated)");
+      }
+
       // Write information about the detector and amplifier
       this->imageExt->addKey("DET_ID", camera_info.det_id,
                              "ID value of detector");

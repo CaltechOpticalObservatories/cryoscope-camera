@@ -471,14 +471,15 @@ for (int i=0; i<5; i++) {
         // write the image data based on the type T
         //
         template<typename T>
-        void typed_write_frame( T* buffer, FITS_file<T> &fits_file, bool refsub ) {
+        void typed_write_frame( T* buffer, FITS_file<T> &fits_file, bool refsub, double truitime ) {
           ++this->camera_info.extension;
           Camera::Information fits_info( this->camera_info );
 
           // Set on this copy only. The unprocessed file is written from its own
-          // Camera::Information, so it never carries the keyword.
+          // Camera::Information, so it never carries these keywords.
           //
           fits_info.refsub_state = ( refsub ? "yes" : "no" );
+          fits_info.truitime     = truitime;
 
           #ifdef LOGLEVEL_DEBUG
           std::stringstream message;

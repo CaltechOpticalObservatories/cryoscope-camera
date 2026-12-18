@@ -4983,6 +4983,7 @@ simplify for cryoscope *****/
         //
         error = read_frame();
         nseq--;
+        uint64_t reset_timestamp = this->camera_info.frame_timestamp; // the previous frame is the reset for CDS
         this->set_frame_time( this->camera_info );                  // time of the frame just read, for the image
         this->set_frame_time( unp_info );                           // and for the unprocessed image
 
@@ -5066,7 +5067,10 @@ if ( this->modemap[mode].subtract_reset ) {
   int32_t* cdsframe = postproc_ushort->get_cdsbuf();
   // Pass the state latched when PostProcess was built, so the keyword cannot
   // disagree with the pixels.
-  this->typed_write_frame( cdsframe, *file_cds, postproc_ushort->isrefsub() );
+  // The true integration time is the time between the starts of the reset
+  // and signal frame readouts, in 10 nsec ticks.
+  double truitime = static_cast<double>( this->camera_info.frame_timestamp - reset_timestamp ) / 1e8;
+  this->typed_write_frame( cdsframe, *file_cds, postproc_ushort->isrefsub(), truitime );
 }
 
 /*****
