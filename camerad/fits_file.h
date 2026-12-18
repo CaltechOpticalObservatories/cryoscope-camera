@@ -824,7 +824,7 @@ private:
    are created in the common_info.status_dir directory by the various systems
    and uses them to create the header file.
    \param [filename] The base name of the image
-   \param [timestamp] The timestamp when the image was taken
+   \param [timestamp] Not used; DATE-OBS comes from camera_info.start_time
    \param [sequence] A sequence number if the image is one in a sequence
    \param [camera_info] The camera_info class holds image parameters such as size,
                         pixel scales, detector information
@@ -867,8 +867,8 @@ private:
         this->add_key( true, keyit->second.keyword, keyit->second.keytype, keyit->second.keyvalue, keyit->second.keycomment );
       }
 
-      // Add timestamp for the image
-      this->pFits->pHDU().addKey("DATE-OBS", timestamp, "Time of observation");
+      // Add the time the exposure started
+      this->pFits->pHDU().addKey("DATE-OBS", camera_info.start_time, "Exposure start time");
 
       // Put the sequence into the header if this is one of multiple FITS files
       // that are part of the same observation
