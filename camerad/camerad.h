@@ -199,6 +199,16 @@ namespace Camera {
                     this->camera.async.enqueue(message.str());
                     applied++;
                 }
+
+                // TELEMKEYS: file of telemetry keys, read at the start of each exposure
+                if (config.param[entry]=="TELEMKEYS") {
+                    this->camera.telemkeys_file = config.arg[entry];
+                    message.str("");
+                    message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+                    logwrite(function, message.str());
+                    this->camera.async.enqueue(message.str());
+                    applied++;
+                }
             } // end loop through the entries in the configuration file
 
             message.str("");

@@ -65,6 +65,7 @@ namespace Camera {
 
         std::string writekeys_when; //!< when to write fits keys "before" or "after" exposure
         bool is_userkeys_persist;   //!< should userkeys persist or be cleared after each exposure?
+        std::string telemkeys_file; //!< file of telemetry keys read at each exposure, empty for none
         Common::Queue async; /// message queue object
 
         void set_abortstate(bool state);
@@ -419,6 +420,7 @@ namespace Camera {
 
     Common::FitsKeys userkeys;           /// create a FitsKeys object for FITS keys specified by the user
     Common::FitsKeys systemkeys;         /// create a FitsKeys object for FITS keys imposed by the software
+    Common::FitsKeys telemkeys;          /// create a FitsKeys object for FITS keys from telemetry
 
 
       // Default Information class constructor and initializer list
@@ -512,7 +514,8 @@ namespace Camera {
           amp_section(other.amp_section),
           exposure_time(other.exposure_time),
           userkeys(other.userkeys),
-          systemkeys(other.systemkeys)
+          systemkeys(other.systemkeys),
+          telemkeys(other.telemkeys)
         {
           std::copy( std::begin(other.ccdsec), std::end(other.ccdsec), std::begin(ccdsec) );
           std::copy( std::begin(other.ampsec), std::end(other.ampsec), std::begin(ampsec) );
@@ -593,6 +596,7 @@ namespace Camera {
           exposure_time = other.exposure_time;
           userkeys = other.userkeys;
           systemkeys = other.systemkeys;
+          telemkeys = other.telemkeys;
 
           std::copy( std::begin(other.ccdsec), std::end(other.ccdsec), std::begin(ccdsec) );
           std::copy( std::begin(other.ampsec), std::end(other.ampsec), std::begin(ampsec) );

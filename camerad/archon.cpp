@@ -4787,6 +4787,8 @@ namespace Archon {
 
     this->camera_info.systemkeys.keydb = this->systemkeys.keydb;    // copy the systemkeys database object into camera_info
 
+    this->load_telemkeys();                                         // read telemetry keys fresh for this exposure
+
     this->is_userkeys_copied = false;                               // userkeys not yet copied for this expose command
 
     if ( this->modemap[mode].exposure_time_effective ) this->add_effective_exptime_keys( this->camera_info );
@@ -7349,6 +7351,46 @@ if ( this->modemap[mode].subtract_reset ) {
     #endif
   }
   /**************** Archon::Interface::copy_keydb *****************************/
+
+
+  /**************** Archon::Interface::load_telemkeys *************************/
+  /**
+   * @fn         load_telemkeys
+   * @brief      read the telemetry keyword file into camera_info
+   * @param[in]  none
+   * @return     none
+   *
+   * Telemetry keys are read fresh for each exposure from the file named by
+   * TELEMKEYS in the configuration file, one KEYWORD=VALUE//COMMENT per line.
+   * If TELEMKEYS is not set then there are no telemetry keys. If the file
+   * can't be opened then this exposure gets no telemetry keys.
+   *
+   */
+  void Interface::load_telemkeys() {
+    std::string function = "Archon::Interface::load_telemkeys";
+    std::stringstream message;
+
+    this->camera_info.telemkeys.erasedb();  // never carry telemetry from one exposure to the next
+
+    if ( this->camera.telemkeys_file.empty() ) return;
+
+    std::ifstream file( this->camera.telemkeys_file );
+    if ( !file.is_open() ) {
+      message.str(""); message << "NOTICE: no telemetry keys: unable to open " << this->camera.telemkeys_file;
+      logwrite( function, message.str() );
+      return;
+    }
+
+    std::string line;
+    while ( std::getline( file, line ) ) {
+      if ( line.empty() ) continue;
+      if ( this->camera_info.telemkeys.addkey( line ) != NO_ERROR ) {
+        message.str(""); message << "ERROR: bad telemetry key ignored: " << line;
+        logwrite( function, message.str() );
+      }
+    }
+  }
+  /**************** Archon::Interface::load_telemkeys *************************/
 
 
   /***** Archon::Interface::longexposure **************************************/

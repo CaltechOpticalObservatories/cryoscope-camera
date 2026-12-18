@@ -844,10 +844,11 @@ private:
     
     // Write the header keys to the FITS header
     try {
-      // Iterate through the system- and user-defined FITS keyword databases and
-      // add them to the primary header. These go first so that the keys written
-      // below, which describe this particular file (such as FILENAME), replace
-      // any of the same name.
+      // Iterate through the system-, user-defined and telemetry FITS keyword
+      // databases and add them to the primary header. Telemetry goes after user
+      // keys so that it replaces any user key of the same name. These go first
+      // so that the keys written below, which describe this particular file
+      // (such as FILENAME), replace any of the same name.
       //
       Common::FitsKeys::fits_key_t::iterator keyit;
       for (keyit  = camera_info.systemkeys.keydb.begin();
@@ -857,6 +858,11 @@ private:
       }
       for (keyit  = camera_info.userkeys.keydb.begin();
            keyit != camera_info.userkeys.keydb.end();
+           keyit++) {
+        this->add_key( true, keyit->second.keyword, keyit->second.keytype, keyit->second.keyvalue, keyit->second.keycomment );
+      }
+      for (keyit  = camera_info.telemkeys.keydb.begin();
+           keyit != camera_info.telemkeys.keydb.end();
            keyit++) {
         this->add_key( true, keyit->second.keyword, keyit->second.keytype, keyit->second.keyvalue, keyit->second.keycomment );
       }

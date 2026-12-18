@@ -700,6 +700,7 @@ for (int i=0; i<5; i++) {
         long exptime(std::string exptime_in, std::string &retstring);
 
         void copy_keydb(); /// copy user keyword database into camera_info
+        void load_telemkeys(); /// read telemetry keyword file into camera_info
         long longexposure(std::string state_in, std::string &state_out);
 
         long shutter(std::string shutter_in, std::string &shutter_out);
