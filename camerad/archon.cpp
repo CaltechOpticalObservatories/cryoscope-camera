@@ -7309,6 +7309,8 @@ if ( this->modemap[mode].subtract_reset ) {
   void Interface::copy_keydb() {
     std::string function = "Archon::Interface::copy_keydb";
 
+    const std::lock_guard<std::mutex> lock(this->userkeys_mutex);
+
     // copy the userkeys database object into camera_info
     //
     this->camera_info.userkeys.keydb = this->userkeys.keydb;

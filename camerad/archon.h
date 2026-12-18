@@ -426,6 +426,7 @@ for (int i=0; i<5; i++) {
         Camera::Information fits_info;   /// used to copy the camera_info object to preserve info for FITS writing
         Camera::Camera camera;           /// instantiate a Camera object
         Common::FitsKeys userkeys;       //!< instantiate a Common object
+        std::mutex userkeys_mutex;       //!< protects userkeys against simultaneous access by command threads and exposure
         Common::FitsKeys systemkeys;     //!< instantiate a Common object
 
 /********
