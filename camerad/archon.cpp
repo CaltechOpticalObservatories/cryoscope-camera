@@ -646,7 +646,8 @@ namespace Archon {
       retstring=CAMERAD_INITIALIZE;
       retstring.append( " [ ? ]\n" );
       retstring.append( "   Initialize the detector, equivalent to open, load, power on and\n" );
-      retstring.append( "   selecting the " + INIT_MODE + " mode. Takes no argument.\n" );
+      retstring.append( "   selecting the " + INIT_MODE + " mode, then calibrates the Archon\n" );
+      retstring.append( "   timer against the system time. Takes no argument.\n" );
       return HELP;
     }
 
@@ -708,6 +709,14 @@ namespace Archon {
       message.str(""); message << "detector power is " << this->camera.power_status_name()
                                << " after initializing: expected ON";
       this->camera.log_error( function, message.str() );
+      return ERROR;
+    }
+
+    // calibrate the Archon timer against the system time
+    //
+    logwrite( function, "calibrating Archon timer" );
+    if ( this->caltimer() != NO_ERROR ) {
+      this->camera.log_error( function, "calibrating Archon timer" );
       return ERROR;
     }
 
@@ -3009,9 +3018,9 @@ namespace Archon {
           if (subtokens[0].substr(4)=="BASE" ) {
             lvalue  = std::stol( subtokens[1] );   // this value will get assigned to the corresponding parameter
 
-            // for any "xxxTIMESTAMPxxx" the value is uint64
+            // for any "xxxTIMESTAMPxxx" the value is a hexadecimal uint64
           } else if (subtokens[0].find("TIMESTAMP") != std::string::npos) {
-            lvalue  = std::stol( subtokens[1] );   // this value will get assigned to the corresponding parameter
+            lvalue  = std::stoull( subtokens[1], nullptr, 16 );   // this value will get assigned to the corresponding parameter
 
             // everything else is an int
           } else {
@@ -3269,6 +3278,129 @@ namespace Archon {
     return NO_ERROR;
   }
   /**************** Archon::Interface::get_timer ******************************/
+
+
+  /**************** Archon::Interface::caltimer *******************************/
+  /**
+   * @fn     caltimer
+   * @brief  calibrate the Archon TIMER with the system time
+   * @param  none
+   * @return ERROR or NO_ERROR
+   *
+   * This records the Archon TIMER value together with the host's system time
+   * so that readings of the Archon timer can be correlated with a real clock
+   * time, to about 10 usec. The TIMER is read 1000 times, each read bracketed
+   * by reads of the system time, the slowest 10% by round trip are discarded,
+   * and the rest averaged. The stability of this calibration isn't well known,
+   * so it should be repeated at least daily.
+   *
+   * The values are added to the systemkeys database, CAL_ARCH as an integer
+   * and CAL_SYS as YYYY-MM-DDTHH:MM:SS.ssssss.
+   *
+   */
+  long Interface::caltimer() {
+    std::string function = "Archon::Interface::caltimer";
+    std::stringstream message;
+    long error = NO_ERROR;
+
+    struct caldata_t {
+      double systemtime_us;
+      double roundtrip_us;
+      unsigned long archontime;
+    };
+    std::vector<caldata_t> caldata;
+
+    struct timespec systime1, systime2;
+    unsigned long archontime;
+
+    // Archon's CPU is single-threaded. Temporarily disabling hardware polling
+    // ensures a prompt response to the TIMER command.
+    //
+    if ( this->archon_cmd(POLLOFF) != NO_ERROR ) {
+      this->camera.log_error( function, "disabling hardware polling" );
+      return ERROR;
+    }
+
+    for ( int i=0; i<1000; ++i ) {
+      // get the system clock time on either side of reading the Archon timer
+      //
+      clock_gettime( CLOCK_REALTIME, &systime1 );
+      error = this->get_timer( &archontime );
+      clock_gettime( CLOCK_REALTIME, &systime2 );
+
+      if ( error != NO_ERROR ) {
+        logwrite( function, "ERROR reading Archon timer" );
+        continue;
+      }
+
+      // average system clock time and the round trip
+      //
+      timespec systime_avg  = timespec_avg( systime1, systime2 );
+      double systime_avg_us = timespec_to_us( systime_avg );
+      double roundtrip_us   = timespec_to_us( timespec_diff( systime2, systime1 ) );
+
+      // store the average system clock time and corresponding archon timer
+      //
+      caldata.push_back( { systime_avg_us, roundtrip_us, archontime } );
+
+      std::this_thread::sleep_for( std::chrono::milliseconds(1) );
+    }
+
+    // Re-enable hardware polling
+    //
+    if ( this->archon_cmd(POLLON) != NO_ERROR ) {
+      this->camera.log_error( function, "failed to enable hardware polling: may need to restart Archon" );
+      return ERROR;
+    }
+
+    if ( caldata.size() < 10 ) {
+      this->camera.log_error( function, "not enough samples collected" );
+      return ERROR;
+    }
+
+    // sort by round trip time and remove the slowest 10%
+    //
+    std::sort( caldata.begin(), caldata.end(), [](const caldata_t &a, const caldata_t &b) {
+      return a.roundtrip_us < b.roundtrip_us;
+    });
+    caldata.resize( static_cast<size_t>( caldata.size() * 0.9 ) );
+
+    // calculate the means
+    //
+    double mean_archon=0.0;
+    double mean_system=0.0;
+    double mean_roundtrip=0.0;
+
+    for ( const auto &data : caldata ) {
+      mean_archon    += static_cast<double>( data.archontime );
+      mean_system    += data.systemtime_us;
+      mean_roundtrip += data.roundtrip_us;
+    }
+    mean_archon    /= caldata.size();  // mean archon timer
+    mean_system    /= caldata.size();  // mean system time usec
+    mean_roundtrip /= caldata.size();  // mean roundtrip time usec
+
+    timespec cal_systime = us_to_timespec( mean_system );
+    long cal_archontime  = static_cast<long>( std::round( mean_archon ) );
+
+    message.str(""); message << "mean Archon time at " << timestamp_from( cal_systime )
+                             << " is " << cal_archontime << " (mean round trip " << std::fixed
+                             << std::setprecision(1) << mean_roundtrip << " usec)";
+    logwrite( function, message.str() );
+
+    // Broadcast and add the calibration values to the systemkeys database
+    //
+    this->systemkeys.addkey( "CAL_ARCH", cal_archontime, "[10 ns] mean Archon TIMER at CAL_SYS" );
+    message.str(""); message << "CAL_ARCH:" << cal_archontime;
+    this->camera.async.enqueue( message.str() );
+
+    this->systemkeys.addkey( "CAL_SYS", timestamp_from( cal_systime ), "mean system time at CAL_ARCH" );
+    message.str(""); message << "CAL_SYS:" << timestamp_from( cal_systime );
+    this->camera.async.enqueue( message.str() );
+
+    return NO_ERROR;
+  }
+  /**************** Archon::Interface::caltimer *******************************/
 
 
   /**************** Archon::Interface::fetch **********************************/
@@ -4768,11 +4900,20 @@ namespace Archon {
     // get system time and Archon's timer after exposure starts
     // start_timer is used to determine when the exposure has ended, in wait_for_exposure()
     //
-    this->camera_info.start_time = get_timestamp();                 // current system time formatted as YYYY-MM-DDTHH:MM:SS.sss
+    // The system time is read on either side of reading the Archon timer and
+    // averaged, so that start_time and start_timer are the same moment. That
+    // pair converts the Archon time stamp of each frame to system time.
+    //
+    struct timespec systime1, systime2;
+    clock_gettime( CLOCK_REALTIME, &systime1 );
     if ( this->get_timer(&this->start_timer) != NO_ERROR ) {        // Archon internal timer (one tick=10 nsec)
       logwrite( function, "ERROR: could not get start time" );
       return ERROR;
     }
+    clock_gettime( CLOCK_REALTIME, &systime2 );
+    this->start_ts = timespec_avg( systime1, systime2 );
+    this->camera_info.start_time  = timestamp_from( this->start_ts ); // system time formatted as YYYY-MM-DDTHH:MM:SS.sss
+    this->camera_info.start_timer = this->start_timer;
     this->camera.set_fitstime(this->camera_info.start_time);        // sets camera.fitstime (YYYYMMDDHHMMSS) used for filename
     error=this->camera.set_fitsname(this->camera_info);             // assemble the FITS filename
     if ( error != NO_ERROR ) {
@@ -4835,6 +4976,8 @@ namespace Archon {
     //
     error = read_frame();
     nseq--;
+    this->set_frame_time( this->camera_info );                      // time of the frame just read, for the image
+    this->set_frame_time( unp_info );                               // and for the unprocessed image
 
     if ( error != NO_ERROR ) {
       logwrite( function, "ERROR reading frame buffer" );
@@ -4972,6 +5115,9 @@ simplify for cryoscope *****/
         //
         error = read_frame();
         nseq--;
+        uint64_t reset_timestamp = this->camera_info.frame_timestamp; // the previous frame is the reset for CDS
+        this->set_frame_time( this->camera_info );                  // time of the frame just read, for the image
+        this->set_frame_time( unp_info );                           // and for the unprocessed image
 
         if ( error != NO_ERROR ) {
           logwrite( function, "ERROR: reading frame buffer" );
@@ -5053,7 +5199,10 @@ if ( this->modemap[mode].subtract_reset ) {
   int32_t* cdsframe = postproc_ushort->get_cdsbuf();
   // Pass the state latched when PostProcess was built, so the keyword cannot
   // disagree with the pixels.
-  this->typed_write_frame( cdsframe, *file_cds, postproc_ushort->isrefsub() );
+  // The true integration time is the time between the starts of the reset
+  // and signal frame readouts, in 10 nsec ticks.
+  double truitime = static_cast<double>( this->camera_info.frame_timestamp - reset_timestamp ) / 1e8;
+  this->typed_write_frame( cdsframe, *file_cds, postproc_ushort->isrefsub(), truitime );
 }
 
 /*****
@@ -7391,6 +7540,32 @@ if ( this->modemap[mode].subtract_reset ) {
     }
   }
   /**************** Archon::Interface::load_telemkeys *************************/
+
+
+  /**************** Archon::Interface::set_frame_time *************************/
+  /**
+   * @fn         set_frame_time
+   * @brief      set the time stamp and time of the frame just read
+   * @param[in]  info  reference to the Camera::Information to update
+   * @return     none
+   *
+   * The Archon time stamps each frame buffer at the start of its readout, in
+   * 10 nsec ticks of its own timer. The pair start_ts and start_timer, taken
+   * at the start of the exposure, converts that to system time.
+   *
+   */
+  void Interface::set_frame_time( Camera::Information &info ) {
+    uint64_t timestamp = this->frame.buftimestamp[ this->frame.index ];
+
+    // signed, in case the frame started before the exposure start was recorded
+    //
+    double delta_us = static_cast<double>( static_cast<int64_t>( timestamp - this->start_timer ) ) / 100.;
+    timespec frame_ts = us_to_timespec( timespec_to_us( this->start_ts ) + delta_us );
+
+    info.frame_timestamp = timestamp;
+    info.frame_time      = timestamp_from( frame_ts );
+  }
+  /**************** Archon::Interface::set_frame_time *************************/
 
 
   /***** Archon::Interface::longexposure **************************************/

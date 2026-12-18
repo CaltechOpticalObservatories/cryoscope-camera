@@ -824,7 +824,7 @@ private:
    are created in the common_info.status_dir directory by the various systems
    and uses them to create the header file.
    \param [filename] The base name of the image
-   \param [timestamp] The timestamp when the image was taken
+   \param [timestamp] Not used; DATE-OBS comes from camera_info.start_time
    \param [sequence] A sequence number if the image is one in a sequence
    \param [camera_info] The camera_info class holds image parameters such as size,
                         pixel scales, detector information
@@ -867,8 +867,11 @@ private:
         this->add_key( true, keyit->second.keyword, keyit->second.keytype, keyit->second.keyvalue, keyit->second.keycomment );
       }
 
-      // Add timestamp for the image
-      this->pFits->pHDU().addKey("DATE-OBS", timestamp, "Time of observation");
+      // Add the time the exposure started
+      this->pFits->pHDU().addKey("DATE-OBS", camera_info.start_time, "Exposure start time");
+
+      // Add the Archon timer at DATE-OBS, the reference for ARCH_TS in each extension
+      this->pFits->pHDU().addKey("ARCH_T0", static_cast<long>(camera_info.start_timer), "[10 ns] Archon TIMER at DATE-OBS");
 
       // Put the sequence into the header if this is one of multiple FITS files
       // that are part of the same observation
@@ -925,7 +928,7 @@ private:
    telescope coordinates or sensor data) should be written in the primary 
    header.
    \param [imageExt] The FITS image extension being written
-   \param [timestamp] The timestamp when the image was taken
+   \param [timestamp] Not used; DATE-BEG comes from camera_info.frame_time
    \param [camera_info] The camera_info class holds image parameters such as
       size, pixel scales, detector information
    \note None.
@@ -939,8 +942,15 @@ private:
     std::stringstream temp;
 
     try {
-      // Write the timestamp of observation for the image extension.
-      this->imageExt->addKey("UTC", timestamp, "Time of observation");
+      // Write the Archon time stamp of the frame in this extension, and its
+      // system time, both at the start of its readout.
+      this->imageExt->addKey("ARCH_TS", static_cast<long>(camera_info.frame_timestamp), "[10 ns] Archon time stamp at start of readout");
+      this->imageExt->addKey("DATE-BEG", camera_info.frame_time, "Start of frame readout");
+
+      // The true integration time is set only for CDS frames.
+      if ( camera_info.truitime > 0 ) {
+        this->imageExt->addKey("TRUITIME", camera_info.truitime, "True integration time in seconds (calculated)");
+      }
 
       // Write information about the detector and amplifier
       this->imageExt->addKey("DET_ID", camera_info.det_id,
