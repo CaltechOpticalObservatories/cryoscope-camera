@@ -427,6 +427,7 @@ for (int i=0; i<5; i++) {
         Camera::Camera camera;           /// instantiate a Camera object
         Common::FitsKeys userkeys;       //!< instantiate a Common object
         std::mutex userkeys_mutex;       //!< protects userkeys against simultaneous access by command threads and exposure
+        bool is_userkeys_copied;         //!< set once userkeys have been copied into camera_info for this expose command
         Common::FitsKeys systemkeys;     //!< instantiate a Common object
 
 /********

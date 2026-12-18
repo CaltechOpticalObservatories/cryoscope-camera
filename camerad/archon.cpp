@@ -45,6 +45,7 @@ namespace Archon {
     this->is_unp = true;  // always write unp images for now but add control
     this->is_bidirectional = false; // overridden by BIDIRECTIONAL_READOUT in the config file
     this->is_refsub = false;
+    this->is_userkeys_copied = false;
     this->linetime_us = 0;  // unknown until set by LINETIME in the config file or the linetime command
     this->mode_actions["init_rxrvideo"]   = [this](const std::string &m){ return this->mode_init_rxrvideo(m);   };
     this->mode_actions["init_rx"]         = [this]( const std::string &m ) { return this->mode_init_rx( m ); };
@@ -4786,6 +4787,8 @@ namespace Archon {
 
     this->camera_info.systemkeys.keydb = this->systemkeys.keydb;    // copy the systemkeys database object into camera_info
 
+    this->is_userkeys_copied = false;                               // userkeys not yet copied for this expose command
+
     if ( this->modemap[mode].exposure_time_effective ) this->add_effective_exptime_keys( this->camera_info );
 
     if (this->camera.writekeys_when=="before") this->copy_keydb();  // copy the ACF and userkeys database into camera_info
@@ -4806,6 +4809,7 @@ namespace Archon {
     //
 //  this->camera_info.iscube = this->camera.datacube(); obsolete -- old fits.h
 
+    // copied before the "after" copy_keydb(), so writekeys=after applies to the cds file but not unp
     Camera::Information unp_info(this->camera_info);
     size_t pos = unp_info.fits_name.find(".fits");
     if ( pos != std::string::npos ) unp_info.fits_name.insert( pos, "_unp" );
@@ -7313,7 +7317,18 @@ if ( this->modemap[mode].subtract_reset ) {
 
     // copy the userkeys database object into camera_info
     //
-    this->camera_info.userkeys.keydb = this->userkeys.keydb;
+    // Unless userkeys persist, copy them only once per expose command and clear
+    // them immediately, so that any key received after this point applies to the
+    // next expose command. Later calls for this expose, for every frame of the
+    // sequence, keep the copy already made.
+    //
+    if ( this->camera.is_userkeys_persist ) {
+      this->camera_info.userkeys.keydb = this->userkeys.keydb;
+    } else if ( !this->is_userkeys_copied ) {
+      this->camera_info.userkeys.keydb = this->userkeys.keydb;
+      this->userkeys.erasedb();
+      this->is_userkeys_copied = true;
+    }
 
     // add any keys from the ACF file (from modemap[mode].acfkeys) into the
     // camera_info.userkeys object

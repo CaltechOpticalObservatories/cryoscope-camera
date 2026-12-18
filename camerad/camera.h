@@ -54,7 +54,7 @@ namespace Camera {
         Camera() : image_dir("/images"), base_name("image"), fits_naming("time"),
                    dirmode(0), image_num(0), is_datacube(true), is_longerror(false), is_cubeamps(false),
                    _abortstate(false),
-                   autodir_state(true), abortstate(false), writekeys_when("before"),
+                   autodir_state(true), abortstate(false), writekeys_when("before"), is_userkeys_persist(false),
                    power_status(0) {                        // 0 = Archon::POWER_STATUS_UNKNOWN
         }
 
@@ -64,6 +64,7 @@ namespace Camera {
         bool abortstate; //!< set true to abort the current operation (exposure, readout, etc.)
 
         std::string writekeys_when; //!< when to write fits keys "before" or "after" exposure
+        bool is_userkeys_persist;   //!< should userkeys persist or be cleared after each exposure?
         Common::Queue async; /// message queue object
 
         void set_abortstate(bool state);
