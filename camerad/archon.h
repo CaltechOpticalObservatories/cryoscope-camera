@@ -638,6 +638,7 @@ for (int i=0; i<5; i++) {
         long lock_buffer(int buffer);
 
         long get_timer(unsigned long int *timer);
+        long caltimer(); /// calibrate the Archon TIMER against the system time
 
         long fetch(uint64_t bufaddr, uint32_t bufblocks);
 

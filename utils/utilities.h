@@ -158,6 +158,12 @@ inline timespec timespec_avg(const timespec &t1, const timespec &t2) {
   return us_to_timespec(avg_us);
 }
 
+inline timespec timespec_diff(const timespec &t1, const timespec &t2) {
+  double t1_us = timespec_to_us(t1);
+  double t2_us = timespec_to_us(t2);
+  return us_to_timespec(t1_us-t2_us);
+}
+
 /***** to_string_prec *******************************************************/
 /**
  * @brief      convert a numeric value to a string with specified precision
