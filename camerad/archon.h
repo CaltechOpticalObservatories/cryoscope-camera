@@ -410,6 +410,7 @@ for (int i=0; i<5; i++) {
     class Interface {
       private:
         unsigned long int start_timer, finish_timer; //!< Archon internal timer, start and end of exposure
+        struct timespec start_ts; //!< system time at start_timer
         int n_hdrshift; //!< number of right-shift bits for Archon buffer in HDR mode
         long power_on_sequence();
         int get_power_status();
@@ -701,6 +702,7 @@ for (int i=0; i<5; i++) {
 
         void copy_keydb(); /// copy user keyword database into camera_info
         void load_telemkeys(); /// read telemetry keyword file into camera_info
+        void set_frame_time( Camera::Information &info ); /// set time stamp and time of the frame just read
         long longexposure(std::string state_in, std::string &state_out);
 
         long shutter(std::string shutter_in, std::string &shutter_out);

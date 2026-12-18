@@ -409,6 +409,9 @@ namespace Camera {
     int         num_pre_exposures;       //!< pre-exposures are exposures taken but not saved
     std::string fits_name;               //!< contatenation of Camera's image_dir + image_name + image_num
     std::string start_time;              //!< system time when the exposure started (YYYY-MM-DDTHH:MM:SS.sss)
+    unsigned long start_timer;           //!< Archon timer at start_time, in 10 nsec ticks
+    unsigned long frame_timestamp;       //!< Archon time stamp at the start of readout of the current frame
+    std::string frame_time;              //!< system time at frame_timestamp (YYYY-MM-DDTHH:MM:SS.sss)
 
     bool iscube;    // obsolete -- user for old fits.h only
     int  datatype;  // obsolete -- used for old fits.h only
@@ -444,7 +447,9 @@ namespace Camera {
           shutteractivate(""),
 //        requested_exptime(0),              //!< default is undefined
 //        readouttime(-1),                   //!< default is undefined
-          num_pre_exposures(0)               //!< default is no pre-exposures
+          num_pre_exposures(0),              //!< default is no pre-exposures
+          start_timer(0),
+          frame_timestamp(0)
 //        is_cds(false),
 //        nseq(1),
 //        nexp(-1),
@@ -511,6 +516,9 @@ namespace Camera {
           num_pre_exposures(other.num_pre_exposures),
           fits_name(other.fits_name),
           start_time(other.start_time),
+          start_timer(other.start_timer),
+          frame_timestamp(other.frame_timestamp),
+          frame_time(other.frame_time),
           amp_section(other.amp_section),
           exposure_time(other.exposure_time),
           userkeys(other.userkeys),
@@ -592,6 +600,9 @@ namespace Camera {
           num_pre_exposures = other.num_pre_exposures;
           fits_name = other.fits_name;
           start_time = other.start_time;
+          start_timer = other.start_timer;
+          frame_timestamp = other.frame_timestamp;
+          frame_time = other.frame_time;
           amp_section = other.amp_section;
           exposure_time = other.exposure_time;
           userkeys = other.userkeys;

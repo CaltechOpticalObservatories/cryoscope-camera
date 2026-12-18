@@ -4768,11 +4768,20 @@ namespace Archon {
     // get system time and Archon's timer after exposure starts
     // start_timer is used to determine when the exposure has ended, in wait_for_exposure()
     //
-    this->camera_info.start_time = get_timestamp();                 // current system time formatted as YYYY-MM-DDTHH:MM:SS.sss
+    // The system time is read on either side of reading the Archon timer and
+    // averaged, so that start_time and start_timer are the same moment. That
+    // pair converts the Archon time stamp of each frame to system time.
+    //
+    struct timespec systime1, systime2;
+    clock_gettime( CLOCK_REALTIME, &systime1 );
     if ( this->get_timer(&this->start_timer) != NO_ERROR ) {        // Archon internal timer (one tick=10 nsec)
       logwrite( function, "ERROR: could not get start time" );
       return ERROR;
     }
+    clock_gettime( CLOCK_REALTIME, &systime2 );
+    this->start_ts = timespec_avg( systime1, systime2 );
+    this->camera_info.start_time  = timestamp_from( this->start_ts ); // system time formatted as YYYY-MM-DDTHH:MM:SS.sss
+    this->camera_info.start_timer = this->start_timer;
     this->camera.set_fitstime(this->camera_info.start_time);        // sets camera.fitstime (YYYYMMDDHHMMSS) used for filename
     error=this->camera.set_fitsname(this->camera_info);             // assemble the FITS filename
     if ( error != NO_ERROR ) {
@@ -4835,6 +4844,8 @@ namespace Archon {
     //
     error = read_frame();
     nseq--;
+    this->set_frame_time( this->camera_info );                      // time of the frame just read, for the image
+    this->set_frame_time( unp_info );                               // and for the unprocessed image
 
     if ( error != NO_ERROR ) {
       logwrite( function, "ERROR reading frame buffer" );
@@ -4972,6 +4983,8 @@ simplify for cryoscope *****/
         //
         error = read_frame();
         nseq--;
+        this->set_frame_time( this->camera_info );                  // time of the frame just read, for the image
+        this->set_frame_time( unp_info );                           // and for the unprocessed image
 
         if ( error != NO_ERROR ) {
           logwrite( function, "ERROR: reading frame buffer" );
@@ -7391,6 +7404,32 @@ if ( this->modemap[mode].subtract_reset ) {
     }
   }
   /**************** Archon::Interface::load_telemkeys *************************/
+
+
+  /**************** Archon::Interface::set_frame_time *************************/
+  /**
+   * @fn         set_frame_time
+   * @brief      set the time stamp and time of the frame just read
+   * @param[in]  info  reference to the Camera::Information to update
+   * @return     none
+   *
+   * The Archon time stamps each frame buffer at the start of its readout, in
+   * 10 nsec ticks of its own timer. The pair start_ts and start_timer, taken
+   * at the start of the exposure, converts that to system time.
+   *
+   */
+  void Interface::set_frame_time( Camera::Information &info ) {
+    uint64_t timestamp = this->frame.buftimestamp[ this->frame.index ];
+
+    // signed, in case the frame started before the exposure start was recorded
+    //
+    double delta_us = static_cast<double>( static_cast<int64_t>( timestamp - this->start_timer ) ) / 100.;
+    timespec frame_ts = us_to_timespec( timespec_to_us( this->start_ts ) + delta_us );
+
+    info.frame_timestamp = timestamp;
+    info.frame_time      = timestamp_from( frame_ts );
+  }
+  /**************** Archon::Interface::set_frame_time *************************/
 
 
   /***** Archon::Interface::longexposure **************************************/
