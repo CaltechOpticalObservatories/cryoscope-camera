@@ -1,0 +1,64 @@
+fitsd -- telemetry keyword daemon
+=================================
+
+fitsd keeps a file of FITS keywords, one KEYWORD=VALUE//COMMENT per line,
+which camerad reads at the start of each exposure (TELEMKEYS in the camerad
+config). Values come from InfluxDB and from MQTT, as listed in
+Config/fitsd.cfg, which also documents the entry format. A keyword whose
+latest sample is older than its max_age is left out of the file.
+
+fitsd_test is a bare-bones MQTT subscriber for looking at what a broker
+publishes:
+
+    bin/fitsd_test -h 10.10.8.201 'Cryoscope/#'
+
+
+Build dependencies
+------------------
+
+fitsd and fitsd_test are built with camerad when their libraries are
+installed, and skipped with a message when they are not:
+
+    libmosquitto-dev     fitsd_test and fitsd
+    libcurl4-openssl-dev fitsd (libcurl4-gnutls-dev also works)
+    nlohmann-json3-dev   fitsd
+
+cryocontrol (Ubuntu 22.04, no outside network): download the jammy amd64
+.debs on a machine with network access, copy them over with scp, and install
+with "sudo dpkg -i *.deb". libcurl4-openssl-dev must be exactly the version
+of the installed libcurl4 ("dpkg -l libcurl4"). Install these:
+
+    libcurl4-openssl-dev  (same version as libcurl4)
+    libmosquitto1
+    libmosquitto-dev
+    nlohmann-json3-dev
+
+
+Credentials
+-----------
+
+Credentials come only from the environment. Put them in
+~/.config/cryoscope/fitsd.env, mode 600, never in git:
+
+    FITSD_INFLUX_TOKEN=<read-only InfluxDB token>
+    FITSD_MQTT_USER=<broker user, if required>
+    FITSD_MQTT_PASS=<broker password, if required>
+
+The service reads this file with EnvironmentFile=. For running fitsd or
+fitsd_test from a shell, add this to ~/.bashrc:
+
+    set -a; . ~/.config/cryoscope/fitsd.env; set +a
+
+
+Install the service
+-------------------
+
+    sudo cp fitsd/systemd/fitsd.service /etc/systemd/system/
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now fitsd
+
+Logs are in LOGPATH as fitsd_YYYYMMDD.log. fitsd logs only changes: a
+keyword left out or restored, a query or connection lost or recovered.
+
+TCS timestamps are compared with this computer's clock, so the two clocks
+must agree to well within the TCS keywords' max_age.

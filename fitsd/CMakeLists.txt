@@ -18,7 +18,7 @@ find_path( MOSQUITTO_INCLUDE_DIR mosquitto.h )
 find_library( MOSQUITTO_LIB mosquitto )
 
 if ( NOT MOSQUITTO_INCLUDE_DIR OR NOT MOSQUITTO_LIB )
-    message( STATUS "libmosquitto was not found: skipping fitsd_test.\n   Install libmosquitto-dev to build it." )
+    message( STATUS "libmosquitto was not found: skipping fitsd_test and fitsd.\n   Install libmosquitto-dev to build them." )
     return()
 endif ()
 
@@ -31,3 +31,34 @@ add_executable( fitsd_test
         )
 target_include_directories( fitsd_test PRIVATE ${MOSQUITTO_INCLUDE_DIR} )
 target_link_libraries( fitsd_test ${MOSQUITTO_LIB} )
+
+# ----------------------------------------------------------------------------
+# fitsd: telemetry keyword daemon, which also needs libcurl and nlohmann/json
+# ----------------------------------------------------------------------------
+#
+find_package( CURL )
+find_path( NLOHMANN_INCLUDE_DIR nlohmann/json.hpp )
+
+if ( NOT CURL_FOUND OR NOT NLOHMANN_INCLUDE_DIR )
+    message( STATUS "libcurl or nlohmann/json was not found: skipping fitsd.\n   Install libcurl4-openssl-dev and nlohmann-json3-dev to build it." )
+    return()
+endif ()
+
+add_executable( fitsd
+        ${FITSD_DIR}/fitsd.cpp
+        ${FITSD_DIR}/fitsd_server.cpp
+        )
+target_include_directories( fitsd PRIVATE
+        ${PROJECT_BASE_DIR}/utils
+        ${PROJECT_BASE_DIR}/common
+        ${MOSQUITTO_INCLUDE_DIR}
+        ${CURL_INCLUDE_DIRS}
+        ${NLOHMANN_INCLUDE_DIR}
+        )
+target_link_libraries( fitsd
+        logentry
+        utilities
+        ${MOSQUITTO_LIB}
+        ${CURL_LIBRARIES}
+        ${CMAKE_THREAD_LIBS_INIT}
+        )
