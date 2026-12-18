@@ -7,6 +7,9 @@
 # camerad never reads telemetry that is no longer kept current. fitsd
 # heartbeats the watchdog every cycle (CYCLE=1 s), so a hang is restarted.
 #
+# fitsd is part of the camerad service group: install-watchdog installs and
+# enables it, and the camera command starts, stops and restarts it with camerad.
+#
 # Edit User/Group and the EnvironmentFile/ExecStart paths to match your
 # deployment, then install to /etc/systemd/system/.
 #
@@ -14,6 +17,7 @@
 Description=CryoScope fitsd telemetry keyword daemon
 After=network-online.target influxdb.service
 Wants=network-online.target
+PartOf=camerad.target
 # never give up restarting
 StartLimitIntervalSec=0
 
@@ -32,4 +36,4 @@ WatchdogSec=30
 TimeoutStopSec=10
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=camerad.target

@@ -53,9 +53,11 @@ fitsd_test from a shell, add this to ~/.bashrc:
 Install the service
 -------------------
 
-    sudo cp fitsd/systemd/fitsd.service /etc/systemd/system/
-    sudo systemctl daemon-reload
-    sudo systemctl enable --now fitsd
+fitsd is part of the camerad service group. watchdog_system/install-watchdog
+installs, enables and starts it with camerad (see watchdog_system/readme.txt),
+and the camera command controls it:
+
+    camera {start|stop|restart|status}
 
 Logs are in LOGPATH as fitsd_YYYYMMDD.log. fitsd logs only changes: a
 keyword left out or restored, a query or connection lost or recovered.

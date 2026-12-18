@@ -3,7 +3,7 @@
 # install-watchdog -- install the camerad watchdog system from the deploy tree.
 #
 # Installs the systemd units (camerad.service, camerad-watchdog.service,
-# camerad.target), the polkit grant, and the cameractl operator wrapper, then
+# fitsd.service, camerad.target), the polkit grant, and the camera operator wrapper, then
 # enables and starts the whole service group so it also survives a reboot.
 # Undo with ./uninstall-watchdog.
 #
@@ -23,10 +23,11 @@ BIN_DIR="${BIN_DIR:-/home/user/Software/camera-interface/bin}"
 for f in \
   "$WATCHDOG_DIR/systemd/camerad.service" \
   "$WATCHDOG_DIR/systemd/camerad-watchdog.service" \
+  "$WATCHDOG_DIR/systemd/fitsd.service" \
   "$WATCHDOG_DIR/systemd/camerad.target" \
   "$WATCHDOG_DIR/systemd/camerad.env" \
   "$WATCHDOG_DIR/polkit/49-camerad.pkla" \
-  "$WATCHDOG_DIR/bin/cameractl"; do
+  "$WATCHDOG_DIR/bin/camera"; do
   if [ ! -f "$f" ]; then
     echo "ERROR: missing $f -- check out the watchdog branch and rebuild," >&2
     echo "       or set WATCHDOG_DIR to the correct path." >&2
@@ -35,7 +36,7 @@ for f in \
 done
 
 # Verify the built binaries that the units will exec
-for b in camerad camerad-watchdog; do
+for b in camerad camerad-watchdog fitsd; do
   if [ ! -x "$BIN_DIR/$b" ]; then
     echo "ERROR: $BIN_DIR/$b not found or not executable." >&2
     echo "       Build the project (cd build && cmake .. && make) before installing," >&2
@@ -43,6 +44,13 @@ for b in camerad camerad-watchdog; do
     exit 1
   fi
 done
+
+# fitsd reads its credentials from this file, and its unit fails without it
+FITSD_ENV=/home/user/.config/cryoscope/fitsd.env
+if [ ! -f "$FITSD_ENV" ]; then
+  echo "ERROR: $FITSD_ENV not found -- create it (mode 600) as in fitsd/README." >&2
+  exit 1
+fi
 
 # Every install step below uses sudo. Make sure the invoking user actually has
 # sudo privileges (and prime the credential cache) before we start touching /etc;
@@ -57,6 +65,7 @@ fi
 # (camerad.env) and the deploy paths above; edit them there, not in /etc.
 sudo install -m 0644 "$WATCHDOG_DIR/systemd/camerad.service"          /etc/systemd/system/camerad.service
 sudo install -m 0644 "$WATCHDOG_DIR/systemd/camerad-watchdog.service" /etc/systemd/system/camerad-watchdog.service
+sudo install -m 0644 "$WATCHDOG_DIR/systemd/fitsd.service"            /etc/systemd/system/fitsd.service
 sudo install -m 0644 "$WATCHDOG_DIR/systemd/camerad.target"           /etc/systemd/system/camerad.target
 
 # Install the polkit grant. Jammy = polkit 0.105 -> .pkla (NOT JS .rules).
@@ -67,18 +76,19 @@ sudo install -m 0644 "$WATCHDOG_DIR/polkit/49-camerad.pkla" \
                      /etc/polkit-1/localauthority/50-local.d/49-camerad.pkla
 sudo systemctl restart polkit 2>/dev/null || true
 
-# Install the cameractl operator wrapper into PATH.
-sudo install -m 0755 "$WATCHDOG_DIR/bin/cameractl" /usr/local/bin/cameractl
+# Install the camera operator wrapper into PATH, replacing the old cameractl name.
+sudo install -m 0755 "$WATCHDOG_DIR/bin/camera" /usr/local/bin/camera
+sudo rm -f /usr/local/bin/cameractl
 
 # Enable + start the whole group.
 # NOTE: camerad.target MUST be enabled too, or nothing starts at boot. The
 # services are WantedBy=camerad.target, which is WantedBy=multi-user.target;
 # enabling only the services links them into camerad.target.wants but leaves
 # the target itself out of the boot chain (services show "enabled" yet stay
-# "inactive (dead)" after a reboot). Enable all three to complete the chain.
+# "inactive (dead)" after a reboot). Enable all four to complete the chain.
 sudo systemctl daemon-reload
 sudo systemctl reset-failed
-sudo systemctl enable --now camerad.target camerad camerad-watchdog
+sudo systemctl enable --now camerad.target camerad camerad-watchdog fitsd
 
 cat <<'EOF'
 
@@ -91,9 +101,9 @@ human operators to that group (they must log out + back in afterward):
 
 usage:
 
-    cameractl restart            # the nightly command: restart the whole group
-    cameractl status
-    cameractl stop
+    camera restart               # the nightly command: restart the whole group
+    camera status
+    camera stop
 
 The plain systemctl equivalents still work and are in the readme:
 
@@ -104,6 +114,6 @@ Verify:
 
     systemctl is-enabled camerad.target                              # -> enabled
     ls -l /etc/systemd/system/multi-user.target.wants/camerad.target # must exist
-    systemctl status camerad.target camerad camerad-watchdog
+    systemctl status camerad.target camerad camerad-watchdog fitsd
 
 EOF
