@@ -1,0 +1,39 @@
+#
+# fitsd.service -- CryoScope telemetry keyword daemon
+#
+# fitsd writes /run/fitsd/telemkeys, which camerad reads at the start of each
+# exposure. systemd creates /run/fitsd at start and removes it, with the file,
+# whenever the service stops, including after a crash or a watchdog kill, so
+# camerad never reads telemetry that is no longer kept current. fitsd
+# heartbeats the watchdog every cycle (CYCLE=1 s), so a hang is restarted.
+#
+# fitsd is part of the camerad service group: install-watchdog installs and
+# enables it, and the camera command starts, stops and restarts it with camerad.
+#
+# Edit User/Group and the EnvironmentFile/ExecStart paths to match your
+# deployment, then install to /etc/systemd/system/.
+#
+[Unit]
+Description=CryoScope fitsd telemetry keyword daemon
+After=network-online.target influxdb.service
+Wants=network-online.target
+PartOf=camerad.target
+# never give up restarting
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=user
+Group=user
+UMask=0022
+RuntimeDirectory=fitsd
+EnvironmentFile=/home/user/.config/cryoscope/fitsd.env
+ExecStart=/home/user/Software/camera-interface/bin/fitsd --foreground -f /home/user/Software/camera-interface/Config/fitsd.cfg
+Restart=always
+RestartSec=2
+WatchdogSec=30
+TimeoutStopSec=10
+
+[Install]
+WantedBy=camerad.target

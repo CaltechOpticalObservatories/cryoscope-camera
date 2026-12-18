@@ -426,6 +426,8 @@ for (int i=0; i<5; i++) {
         Camera::Information fits_info;   /// used to copy the camera_info object to preserve info for FITS writing
         Camera::Camera camera;           /// instantiate a Camera object
         Common::FitsKeys userkeys;       //!< instantiate a Common object
+        std::mutex userkeys_mutex;       //!< protects userkeys against simultaneous access by command threads and exposure
+        bool is_userkeys_copied;         //!< set once userkeys have been copied into camera_info for this expose command
         Common::FitsKeys systemkeys;     //!< instantiate a Common object
 
 /********
@@ -698,6 +700,7 @@ for (int i=0; i<5; i++) {
         long exptime(std::string exptime_in, std::string &retstring);
 
         void copy_keydb(); /// copy user keyword database into camera_info
+        void load_telemkeys(); /// read telemetry keyword file into camera_info
         long longexposure(std::string state_in, std::string &state_out);
 
         long shutter(std::string shutter_in, std::string &shutter_out);

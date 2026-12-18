@@ -634,6 +634,7 @@ void doit(Network::TcpSocket sock) {
                 sock.Write(" ");
             }
         } else if (cmd == "key") {
+            const std::lock_guard<std::mutex> lock(server.userkeys_mutex);
             if (args.compare(0, 4, "list") == 0) {
                 logwrite(function, "systemkeys:");
                 ret = server.systemkeys.listkeys();

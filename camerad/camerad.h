@@ -189,6 +189,26 @@ namespace Camera {
                     this->camera.async.enqueue(message.str());
                     applied++;
                 }
+
+                // USERKEYS_PERSIST: should userkeys persist or be cleared after each exposure
+                if (config.param[entry]=="USERKEYS_PERSIST") {
+                    this->camera.is_userkeys_persist = caseCompareString(config.arg[entry], "yes");
+                    message.str("");
+                    message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+                    logwrite(function, message.str());
+                    this->camera.async.enqueue(message.str());
+                    applied++;
+                }
+
+                // TELEMKEYS: file of telemetry keys, read at the start of each exposure
+                if (config.param[entry]=="TELEMKEYS") {
+                    this->camera.telemkeys_file = config.arg[entry];
+                    message.str("");
+                    message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+                    logwrite(function, message.str());
+                    this->camera.async.enqueue(message.str());
+                    applied++;
+                }
             } // end loop through the entries in the configuration file
 
             message.str("");

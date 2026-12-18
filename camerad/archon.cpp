@@ -45,6 +45,7 @@ namespace Archon {
     this->is_unp = true;  // always write unp images for now but add control
     this->is_bidirectional = false; // overridden by BIDIRECTIONAL_READOUT in the config file
     this->is_refsub = false;
+    this->is_userkeys_copied = false;
     this->linetime_us = 0;  // unknown until set by LINETIME in the config file or the linetime command
     this->mode_actions["init_rxrvideo"]   = [this](const std::string &m){ return this->mode_init_rxrvideo(m);   };
     this->mode_actions["init_rx"]         = [this]( const std::string &m ) { return this->mode_init_rx( m ); };
@@ -4786,6 +4787,10 @@ namespace Archon {
 
     this->camera_info.systemkeys.keydb = this->systemkeys.keydb;    // copy the systemkeys database object into camera_info
 
+    this->load_telemkeys();                                         // read telemetry keys fresh for this exposure
+
+    this->is_userkeys_copied = false;                               // userkeys not yet copied for this expose command
+
     if ( this->modemap[mode].exposure_time_effective ) this->add_effective_exptime_keys( this->camera_info );
 
     if (this->camera.writekeys_when=="before") this->copy_keydb();  // copy the ACF and userkeys database into camera_info
@@ -4806,6 +4811,7 @@ namespace Archon {
     //
 //  this->camera_info.iscube = this->camera.datacube(); obsolete -- old fits.h
 
+    // copied before the "after" copy_keydb(), so writekeys=after applies to the cds file but not unp
     Camera::Information unp_info(this->camera_info);
     size_t pos = unp_info.fits_name.find(".fits");
     if ( pos != std::string::npos ) unp_info.fits_name.insert( pos, "_unp" );
@@ -7309,9 +7315,22 @@ if ( this->modemap[mode].subtract_reset ) {
   void Interface::copy_keydb() {
     std::string function = "Archon::Interface::copy_keydb";
 
+    const std::lock_guard<std::mutex> lock(this->userkeys_mutex);
+
     // copy the userkeys database object into camera_info
     //
-    this->camera_info.userkeys.keydb = this->userkeys.keydb;
+    // Unless userkeys persist, copy them only once per expose command and clear
+    // them immediately, so that any key received after this point applies to the
+    // next expose command. Later calls for this expose, for every frame of the
+    // sequence, keep the copy already made.
+    //
+    if ( this->camera.is_userkeys_persist ) {
+      this->camera_info.userkeys.keydb = this->userkeys.keydb;
+    } else if ( !this->is_userkeys_copied ) {
+      this->camera_info.userkeys.keydb = this->userkeys.keydb;
+      this->userkeys.erasedb();
+      this->is_userkeys_copied = true;
+    }
 
     // add any keys from the ACF file (from modemap[mode].acfkeys) into the
     // camera_info.userkeys object
@@ -7332,6 +7351,46 @@ if ( this->modemap[mode].subtract_reset ) {
     #endif
   }
   /**************** Archon::Interface::copy_keydb *****************************/
+
+
+  /**************** Archon::Interface::load_telemkeys *************************/
+  /**
+   * @fn         load_telemkeys
+   * @brief      read the telemetry keyword file into camera_info
+   * @param[in]  none
+   * @return     none
+   *
+   * Telemetry keys are read fresh for each exposure from the file named by
+   * TELEMKEYS in the configuration file, one KEYWORD=VALUE//COMMENT per line.
+   * If TELEMKEYS is not set then there are no telemetry keys. If the file
+   * can't be opened then this exposure gets no telemetry keys.
+   *
+   */
+  void Interface::load_telemkeys() {
+    std::string function = "Archon::Interface::load_telemkeys";
+    std::stringstream message;
+
+    this->camera_info.telemkeys.erasedb();  // never carry telemetry from one exposure to the next
+
+    if ( this->camera.telemkeys_file.empty() ) return;
+
+    std::ifstream file( this->camera.telemkeys_file );
+    if ( !file.is_open() ) {
+      message.str(""); message << "NOTICE: no telemetry keys: unable to open " << this->camera.telemkeys_file;
+      logwrite( function, message.str() );
+      return;
+    }
+
+    std::string line;
+    while ( std::getline( file, line ) ) {
+      if ( line.empty() ) continue;
+      if ( this->camera_info.telemkeys.addkey( line ) != NO_ERROR ) {
+        message.str(""); message << "ERROR: bad telemetry key ignored: " << line;
+        logwrite( function, message.str() );
+      }
+    }
+  }
+  /**************** Archon::Interface::load_telemkeys *************************/
 
 
   /***** Archon::Interface::longexposure **************************************/

@@ -83,6 +83,18 @@ namespace Common {
             keyvalue[pos] == '.' ? ++n_pt : ++n_nm;
         }
 
+        // check for an exponent, which must have at least one digit after the e|E
+        // and optional sign, and which makes the value a double
+        bool has_exp = false;
+        if (n_nm > 0 && (keyvalue[pos] == 'e' || keyvalue[pos] == 'E')) {
+            std::size_t epos = pos + 1;
+            if (keyvalue[epos] == '+' || keyvalue[epos] == '-') ++epos;  // skip the exponent sign if exist
+            if (std::isdigit(keyvalue[epos])) {
+                for (pos = epos; std::isdigit(keyvalue[pos]); ++pos) ;
+                has_exp = true;
+            }
+        }
+
         if (n_pt > 1 || n_nm < 1 || pos < keyvalue.size()) {
             // no more than one point, no numbers, or a non-digit character
             return std::string("STRING"); // then it's a string
@@ -98,9 +110,9 @@ namespace Common {
         if (pos == keyvalue.size()) {
             // If it's an INT or DOUBLE, don't return that type until it has been checked, below
             //
-            if (keyvalue.find(".") == std::string::npos) // all numbers and no decimals, it's an integer
+            if (!has_exp && keyvalue.find(".") == std::string::npos) // all numbers, no decimals, no exponent, it's an integer
                 check_type = "INT";
-            else // otherwise numbers with a decimal, it's a float
+            else // otherwise numbers with a decimal or exponent, it's a float
                 check_type = "DOUBLE";
         } else return std::string("STRING"); // lastly, must be a string
 
