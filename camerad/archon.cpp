@@ -3009,9 +3009,9 @@ namespace Archon {
           if (subtokens[0].substr(4)=="BASE" ) {
             lvalue  = std::stol( subtokens[1] );   // this value will get assigned to the corresponding parameter
 
-            // for any "xxxTIMESTAMPxxx" the value is uint64
+            // for any "xxxTIMESTAMPxxx" the value is a hexadecimal uint64
           } else if (subtokens[0].find("TIMESTAMP") != std::string::npos) {
-            lvalue  = std::stol( subtokens[1] );   // this value will get assigned to the corresponding parameter
+            lvalue  = std::stoull( subtokens[1], nullptr, 16 );   // this value will get assigned to the corresponding parameter
 
             // everything else is an int
           } else {

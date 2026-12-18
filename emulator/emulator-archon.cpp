@@ -404,9 +404,9 @@ namespace Archon {
                  << "BUF" << bufn+1 << "RAWBLOCKS="    << this->frame.bufrawblocks.at(bufn)   << " "
                  << "BUF" << bufn+1 << "RAWLINES="     << this->frame.bufrawlines.at(bufn)    << " "
                  << "BUF" << bufn+1 << "RAWOFFSET="    << this->frame.bufrawoffset.at(bufn)   << " "
-                 << "BUF" << bufn+1 << "TIMESTAMP="    << this->frame.buftimestamp.at(bufn)   << " "
-                 << "BUF" << bufn+1 << "RETIMESTAMP="  << this->frame.bufretimestamp.at(bufn) << " "
-                 << "BUF" << bufn+1 << "FETIMESTAMP="  << this->frame.buffetimestamp.at(bufn) << " "
+                 << "BUF" << bufn+1 << "TIMESTAMP="    << std::hex << this->frame.buftimestamp.at(bufn)   << std::dec << " "
+                 << "BUF" << bufn+1 << "RETIMESTAMP="  << std::hex << this->frame.bufretimestamp.at(bufn) << std::dec << " "
+                 << "BUF" << bufn+1 << "FETIMESTAMP="  << std::hex << this->frame.buffetimestamp.at(bufn) << std::dec << " "
 //               << "BUF" << bufn+1 << "REATIMESTAMP=" << " "
 //               << "BUF" << bufn+1 << "FEATIMESTAMP=" << " "
 //               << "BUF" << bufn+1 << "REBTIMESTAMP=" << " "
@@ -938,6 +938,7 @@ namespace Archon {
 
         iface.frame.bufwidth.at(idx)  = width;
         iface.frame.bufheight.at(idx) = height;
+        iface.frame.buftimestamp.at(idx) = iface.get_timer();      // Archon time stamp at the start of frame readout
 
         double rowtime = iface.image->calc_rowtime();
 
