@@ -736,6 +736,8 @@ void doit(Network::TcpSocket sock) {
             }
         } else if (cmd == "setp") {
             ret = server.set_parameter(args);
+        } else if (cmd == "fastsetp") {
+            ret = server.fast_set_parameter(args);
         } else if (cmd == "loadtiming") {
             if (args.empty()) ret = server.load_timing(retstring);
             else ret = server.load_timing(args, retstring);

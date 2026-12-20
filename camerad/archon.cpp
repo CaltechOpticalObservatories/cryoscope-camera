@@ -588,7 +588,7 @@ namespace Archon {
 
     std::this_thread::sleep_for(std::chrono::seconds(2));  // ensure power is stable
 
-    error = this->set_parameter( "Start", 1);              // required for cryoscope acf
+    error = this->fast_set_parameter( "Start", 1);         // required for cryoscope acf
     if ( error != NO_ERROR ) return error;
 
     return this->hsetup();                                 // setup h2rg
@@ -5311,7 +5311,7 @@ if ( this->modemap[mode].subtract_reset ) {
     * NOTE: this assumes LVDS is module 10
     * This function sets output to Pad B and HIGHOHM
     * The register reset of H2RGMainReset is already done
-    * if you power on and then setp Start 1
+    * if you power on and then fastsetp Start 1
     *
     */
     long Interface::hsetup() {
@@ -5541,7 +5541,7 @@ if ( this->modemap[mode].subtract_reset ) {
                     cmd.str("");
                     if (error == NO_ERROR) {
                         cmd << "Abort 1 ";
-                        error = this->set_parameter( cmd.str() );
+                        error = this->fast_set_parameter( cmd.str() );
                     }
 
                 } else if ( state_in == "TRUE" || state_in == "1" ) {  // enter window mode
@@ -6696,11 +6696,18 @@ if ( this->modemap[mode].subtract_reset ) {
   /**************** Archon::Interface::set_parameter **************************/
   /**
    * @fn     set_parameter
-   * @brief  set an Archon parameter
+   * @brief  set an Archon parameter in configuration memory and apply it
    * @param  string
    * @return ERROR or NO_ERROR
    *
-   * This function calls "prep_parameter()" and "load_parameter()"
+   * This function calls "write_parameter()" to write the parameter to the
+   * Archon configuration memory, then sends LOADPARAM to apply it to the
+   * system. Because configuration memory holds the new value,
+   * get_parameter() reads it back and a later LOADPARAMS re-applies it.
+   *
+   * LOADPARAM is sent even when write_parameter() skips an unchanged value,
+   * so that the configuration memory value is applied even if the timing
+   * core was loaded by other means, such as fast_set_parameter().
    *
    */
   long Interface::set_parameter( std::string parameter, long value ) {
@@ -6710,6 +6717,56 @@ if ( this->modemap[mode].subtract_reset ) {
   }
   long Interface::set_parameter(std::string parameter) {
     std::string function = "Archon::Interface::set_parameter";
+    std::stringstream message;
+    std::stringstream scmd;
+    long ret=ERROR;
+    std::vector<std::string> tokens;
+
+    Tokenize(parameter, tokens, " ");
+
+    if (tokens.size() != 2) {
+      message.str(""); message << "param expected 2 arguments (paramname and value) but got " << tokens.size();
+      this->camera.log_error( function, message.str() );
+      ret=ERROR;
+
+    } else {
+      ret = this->write_parameter( tokens[0].c_str(), tokens[1].c_str() );
+      if (ret == NO_ERROR) {
+        scmd << "LOADPARAM " << tokens[0];
+        ret = this->archon_cmd(scmd.str());
+        if (ret != NO_ERROR) {
+          message.str(""); message << "ERROR: loading parameter \"" << tokens[0] << "\" from configuration memory";
+          logwrite( function, message.str() );
+        }
+      }
+    }
+    return ret;
+  }
+  /**************** Archon::Interface::set_parameter **************************/
+
+
+  /**************** Archon::Interface::fast_set_parameter *********************/
+  /**
+   * @fn     fast_set_parameter
+   * @brief  set an Archon parameter in the timing core only
+   * @param  string
+   * @return ERROR or NO_ERROR
+   *
+   * This function calls "prep_parameter()" and "load_parameter()", which
+   * send FASTPREPPARAM and FASTLOADPARAM. These leave the Archon
+   * configuration memory unchanged, so get_parameter() does not read back
+   * the new value, and a later LOADPARAMS, LOADTIMING or APPLYALL replaces
+   * it with the value in configuration memory. Use this for parameters
+   * that the timing script itself changes, such as triggers and counters.
+   *
+   */
+  long Interface::fast_set_parameter( std::string parameter, long value ) {
+    std::stringstream paramstring;
+    paramstring << parameter << " " << value;
+    return( fast_set_parameter( paramstring.str() ) );
+  }
+  long Interface::fast_set_parameter(std::string parameter) {
+    std::string function = "Archon::Interface::fast_set_parameter";
     std::stringstream message;
     long ret=ERROR;
     std::vector<std::string> tokens;
@@ -6727,7 +6784,7 @@ if ( this->modemap[mode].subtract_reset ) {
     }
     return ret;
   }
-  /**************** Archon::Interface::set_parameter **************************/
+  /**************** Archon::Interface::fast_set_parameter *********************/
 
 
   /***** Archon::Interface::exptime *******************************************/
@@ -6895,7 +6952,7 @@ if ( this->modemap[mode].subtract_reset ) {
         if ( error == NO_ERROR && ability ) {
           std::stringstream cmd;
           cmd << this->shutenableparam << " " << ( shutten ? this->shutenable_enable : this->shutenable_disable );
-          error = this->set_parameter( cmd.str() );
+          error = this->fast_set_parameter( cmd.str() );
 
           // If parameter was set OK then save the new value
           if ( error == NO_ERROR ) this->camera_info.shutterenable = shutten;
@@ -7216,7 +7273,7 @@ if ( this->modemap[mode].subtract_reset ) {
     // Now write those parameters to the Archon
     //
     for ( const auto &trig : trigger ) {
-      if ( error == NO_ERROR ) error = this->set_parameter( trig.param, trig.value );
+      if ( error == NO_ERROR ) error = this->fast_set_parameter( trig.param, trig.value );
     }
 
     // Now that the parameters have been successfully written we are in the new state
