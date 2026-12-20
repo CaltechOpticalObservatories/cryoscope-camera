@@ -5311,7 +5311,7 @@ if ( this->modemap[mode].subtract_reset ) {
     * NOTE: this assumes LVDS is module 10
     * This function sets output to Pad B and HIGHOHM
     * The register reset of H2RGMainReset is already done
-    * if you power on and then fastsetp Start 1
+    * if you power on and then set Start to 1
     *
     */
     long Interface::hsetup() {
@@ -6757,7 +6757,9 @@ if ( this->modemap[mode].subtract_reset ) {
    * configuration memory unchanged, so get_parameter() does not read back
    * the new value, and a later LOADPARAMS, LOADTIMING or APPLYALL replaces
    * it with the value in configuration memory. Use this for parameters
-   * that the timing script itself changes, such as triggers and counters.
+   * that the timing script itself changes, such as triggers and counters,
+   * and never for a parameter that goes into the FITS header, which is read
+   * back from configuration memory.
    *
    */
   long Interface::fast_set_parameter( std::string parameter, long value ) {
