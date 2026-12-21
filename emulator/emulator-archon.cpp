@@ -839,6 +839,41 @@ namespace Archon {
   /***** Interface::write_parameter *******************************************/
 
 
+  /***** Interface::load_parameter ********************************************/
+  /**
+   * @brief      applies a parameter's value from emulated configuration memory
+   * @param[in]  buf  input " <paramname>"
+   * @return     ERROR or NO_ERROR
+   *
+   * Emulates LOADPARAM, which applies the value that configuration memory
+   * holds for the named parameter rather than a value given with the
+   * command. The value is applied through write_parameter() so that the
+   * same actions follow as for FASTLOADPARAM.
+   *
+   */
+  long Interface::load_parameter(std::string buf) {
+    std::string function = " (Archon::Interface::load_parameter) ";
+    std::vector<std::string> tokens;
+
+    Tokenize( buf, tokens, " " );
+
+    // must have one token only, <param>
+    //
+    if ( tokens.size() != 1 ) {
+      std::cerr << get_timestamp() << function << "ERROR: expected <Paramname> but received " << buf << "\n";
+      return ERROR;
+    }
+
+    if ( this->parammap.find( tokens.at(0) ) == this->parammap.end() ) {
+      std::cerr << get_timestamp() << function << "ERROR: " << tokens.at(0) << " not found in parammap\n";
+      return ERROR;
+    }
+
+    return this->write_parameter( tokens.at(0) + " " + this->parammap[ tokens.at(0) ].value );
+  }
+  /***** Interface::load_parameter ********************************************/
+
+
   /***** Interface::dothread_expose *******************************************/
   /**
    * @brief      runs as a thread to produce frames

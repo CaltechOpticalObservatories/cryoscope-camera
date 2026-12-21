@@ -332,7 +332,7 @@ void doit(Network::TcpSocket sock) {
                     }
     else
     if (cmd.compare(0,9,"LOADPARAM")==0) {
-                    ret = server->write_parameter( cmd.substr(14) );
+                    ret = server->load_parameter( cmd.substr(9) );
                     retstream << ( ret==ERROR ? "?" : "<" ) << ref;
                     }
     else
