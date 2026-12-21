@@ -700,6 +700,10 @@ void doit(Network::TcpSocket sock) {
         ret = server.hwindow( args, retstring );
         if (!retstring.empty()) { sock.Write(retstring); sock.Write(" "); }
     }
+    else
+    if (cmd=="CAMERAD_RRDELTA") {
+        ret = server.rrdelta( args, retstring );
+    }
 #endif
         else if (cmd == CAMERAD_BOI ) {
           ret = server.band_of_interest( args, retstring );
