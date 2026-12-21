@@ -267,6 +267,73 @@ namespace Archon {
   /***** Archon::Interface::refsub ********************************************/
 
 
+  /***** Archon::Interface::rrdelta *******************************************/
+  /**
+   * @brief      set/get EnhancedRR_Delta
+   * @param[in]  args       optional delta value
+   * @param[out] retstring  return string contains the current value
+   * @return     ERROR | NO_ERROR | HELP
+   *
+   */
+  long Interface::rrdelta(std::string args, std::string &retstring) {
+    std::string function = "Archon::Interface::rrdelta";
+    std::stringstream message;
+
+    // Help
+    //
+    if ( args == "?" || args == "help" ) {
+      retstring = CAMERAD_REFSUB;
+      retstring.append( " [ <value> ]\n" );
+      retstring.append( "   Set/get "+this->rowdeltaparam+" for enhancedrx mode\n" );
+      retstring.append( "   If no argument provided then the current value is returned.\n" );
+      return HELP;
+    }
+
+    if (this->rowdeltaparam.empty()) {
+      logwrite( function, "ERROR \"ROWDELTA_PARAM\" not defined in .cfg file" );
+      retstring = "invalid_config";
+      return ERROR;
+    }
+
+    // empty arg returns value
+    //
+    if (args.empty()) return this->get_parameter( this->rowdeltaparam, retstring );
+
+    // parse <value> from args
+    //
+    long rrdelta;
+    try {
+      rrdelta = std::stol( args );
+    }
+    catch ( const std::exception &e ) {
+      message.str(""); message << "ERROR parsing args: " << e.what();
+      logwrite( function, message.str() );
+      retstring="invalid_argument";
+      return ERROR;
+    }
+
+    // range checking
+    //
+    if ( rrdelta < 0 || rrdelta > 2048 ) {
+      logwrite( function, "ERROR rrdelta must be in range {0:2048}" );
+      retstring="out_of_range";
+      return ERROR;
+    }
+
+    // set ROWDELTA_PARAM parameter. add_effective_exptime_keys will add it to systemkeys
+    //
+    long error = this->set_parameter( this->rowdeltaparam, rrdelta );
+
+    // read it back for the return value
+    //
+    if (error!=NO_ERROR) retstring="not_set";
+    else error = this->get_parameter( this->rowdeltaparam, retstring );
+
+    return error;
+  }
+  /***** Archon::Interface::rrdelta *******************************************/
+
+
   /***** Archon::Interface::linetime ******************************************/
   /**
    * @brief      set/get the detector line time

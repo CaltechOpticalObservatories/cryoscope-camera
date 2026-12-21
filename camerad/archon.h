@@ -599,6 +599,7 @@ for (int i=0; i<5; i++) {
         long save_unp(std::string args, std::string &retstring);
         long bidirection( std::string args, std::string &retstring );
         long refsub(std::string args, std::string &retstring);
+        long rrdelta(std::string args, std::string &retstring);
         long linetime(std::string args, std::string &retstring);
         long fits_compression(std::string args, std::string &retstring);
         static long interface(std::string &iface); //!< get interface type
