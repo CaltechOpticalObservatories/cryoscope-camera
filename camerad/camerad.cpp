@@ -701,7 +701,7 @@ void doit(Network::TcpSocket sock) {
         if (!retstring.empty()) { sock.Write(retstring); sock.Write(" "); }
     }
     else
-    if (cmd=="CAMERAD_RRDELTA") {
+    if (cmd==CAMERAD_RRDELTA) {
         ret = server.rrdelta( args, retstring );
     }
 #endif

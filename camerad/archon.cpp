@@ -295,6 +295,10 @@ namespace Archon {
       return ERROR;
     }
 
+    // empty arg returns value
+    //
+    if (args.empty()) return this->get_parameter( this->rowdeltaparam, retstring );
+
     // parse <value> from args
     //
     long rrdelta;
@@ -320,10 +324,10 @@ namespace Archon {
     //
     long error = this->set_parameter( this->rowdeltaparam, rrdelta );
 
-    std::ostringstream oss;
-    oss << rrdelta;
-
-    retstring = (error==NO_ERROR) ? oss.str() : "not_set";
+    // read it back for the return value
+    //
+    if (error!=NO_ERROR) retstring="not_set";
+    else error = this->get_parameter( this->rowdeltaparam, retstring );
 
     return error;
   }
