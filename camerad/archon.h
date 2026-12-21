@@ -700,6 +700,10 @@ for (int i=0; i<5; i++) {
 
         long set_parameter(std::string parameter);
 
+        long fast_set_parameter(std::string parameter, long value);
+
+        long fast_set_parameter(std::string parameter);
+
         long exptime(std::string exptime_in, std::string &retstring);
 
         void copy_keydb(); /// copy user keyword database into camera_info
