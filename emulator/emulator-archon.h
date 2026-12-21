@@ -108,6 +108,7 @@ namespace Archon {
       long wconfig(std::string buf);         //!< 
       long rconfig(std::string buf, std::string &retstring);         
       long write_parameter(std::string buf);
+      long load_parameter(std::string buf);
       static void dothread_expose( Archon::Interface &iface, int numexpose );
 
       /** @var      vector modtype
