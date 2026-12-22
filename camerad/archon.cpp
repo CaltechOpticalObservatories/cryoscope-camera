@@ -19,6 +19,23 @@
 
 namespace Archon {
 
+  namespace {
+    // Parse a whole configuration value as a number >= 0.
+    // On failure value is unchanged and false is returned.
+    bool parse_config_double( const std::string &arg, double &value ) {
+      double parsed=0;
+      size_t pos=0;
+      try {
+        parsed = std::stod( arg, &pos );
+      }
+      catch ( std::invalid_argument & ) { pos = 0; }
+      catch ( std::out_of_range & )     { pos = 0; }
+      if ( pos != arg.size() || !( parsed >= 0 ) ) return false;
+      value = parsed;
+      return true;
+    }
+  }
+
   // Archon::Interface constructor
   //
   Interface::Interface() {
@@ -47,6 +64,11 @@ namespace Archon {
     this->is_refsub = false;
     this->is_userkeys_copied = false;
     this->linetime_us = 0;  // unknown until set by LINETIME in the config file or the linetime command
+    this->rowdelta_offset = 0;
+    this->rowdelta_offset_err = 0;
+    this->pixel_t0_us = 0;
+    this->pixel_time_us = 0;
+    this->pixel_k = 0;
     this->mode_actions["init_rxrvideo"]   = [this](const std::string &m){ return this->mode_init_rxrvideo(m);   };
     this->mode_actions["init_rx"]         = [this]( const std::string &m ) { return this->mode_init_rx( m ); };
     this->mode_actions["init_enhancedrx"] = [this](const std::string &m){ return this->mode_init_enhancedrx(m); };
@@ -898,6 +920,11 @@ namespace Archon {
     this->longexposeparam.clear();
     this->rowdeltaparam.clear();
     this->linetime_us = 0;
+    this->rowdelta_offset = 0;
+    this->rowdelta_offset_err = 0;
+    this->pixel_t0_us = 0;
+    this->pixel_time_us = 0;
+    this->pixel_k = 0;
     this->trigin_exposeparam.clear();
     this->trigin_untimedparam.clear();
     this->trigin_readoutparam.clear();
@@ -994,6 +1021,66 @@ namespace Archon {
         std::string dontcare;
         if ( this->linetime( config.arg[entry], dontcare ) == ERROR ) {
           logwrite( function, "NOTICE:ignoring invalid LINETIME="+config.arg[entry]+"--line time is unknown (0)" );
+        }
+        else {
+          message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+          logwrite( function, message.str() );
+          this->camera.async.enqueue( message.str() );
+          applied++;
+        }
+      }
+
+      if ( config.param[entry] == "ROWDELTA_OFFSET" ) {                        // ROWDELTA_OFFSET
+        if ( !parse_config_double( config.arg[entry], this->rowdelta_offset ) ) {
+          logwrite( function, "NOTICE:ignoring invalid ROWDELTA_OFFSET="+config.arg[entry]+"--using 0" );
+        }
+        else {
+          message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+          logwrite( function, message.str() );
+          this->camera.async.enqueue( message.str() );
+          applied++;
+        }
+      }
+
+      if ( config.param[entry] == "ROWDELTA_OFFSET_ERR" ) {                    // ROWDELTA_OFFSET_ERR
+        if ( !parse_config_double( config.arg[entry], this->rowdelta_offset_err ) ) {
+          logwrite( function, "NOTICE:ignoring invalid ROWDELTA_OFFSET_ERR="+config.arg[entry]+"--using 0" );
+        }
+        else {
+          message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+          logwrite( function, message.str() );
+          this->camera.async.enqueue( message.str() );
+          applied++;
+        }
+      }
+
+      if ( config.param[entry] == "PIXEL_T0" ) {                               // PIXEL_T0
+        if ( !parse_config_double( config.arg[entry], this->pixel_t0_us ) ) {
+          logwrite( function, "NOTICE:ignoring invalid PIXEL_T0="+config.arg[entry]+"--using 0" );
+        }
+        else {
+          message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+          logwrite( function, message.str() );
+          this->camera.async.enqueue( message.str() );
+          applied++;
+        }
+      }
+
+      if ( config.param[entry] == "PIXEL_TIME" ) {                             // PIXEL_TIME
+        if ( !parse_config_double( config.arg[entry], this->pixel_time_us ) ) {
+          logwrite( function, "NOTICE:ignoring invalid PIXEL_TIME="+config.arg[entry]+"--using 0" );
+        }
+        else {
+          message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+          logwrite( function, message.str() );
+          this->camera.async.enqueue( message.str() );
+          applied++;
+        }
+      }
+
+      if ( config.param[entry] == "PIXEL_K" ) {                                // PIXEL_K
+        if ( !parse_config_double( config.arg[entry], this->pixel_k ) ) {
+          logwrite( function, "NOTICE:ignoring invalid PIXEL_K="+config.arg[entry]+"--using 0" );
         }
         else {
           message.str(""); message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
@@ -4567,11 +4654,12 @@ namespace Archon {
   /**
    * @brief      add effective exposure time keys to the given camera info
    * @details    For modes whose exposure is a number of rows rather than a
-   *             timed integration, the exposure time is the row delta, read
-   *             from the ACF parameter named by ROWDELTA_PARAM, times the line
-   *             time. The keys go into the systemkeys of the given Information
-   *             object only, so that they do not carry over into other exposures.
-   *             Keys that cannot be computed are omitted, with a notice.
+   *             timed integration, the exposure time is computed from the row
+   *             delta, read from the ACF parameter named by ROWDELTA_PARAM, by
+   *             effective_exptime_us(). The keys go into the systemkeys of the
+   *             given Information object only, so that they do not carry over
+   *             into other exposures. Keys that cannot be computed are omitted,
+   *             with a notice.
    * @param[in]  info  Camera::Information object to receive the keys
    *
    */
@@ -4579,27 +4667,10 @@ namespace Archon {
     std::string function = "Archon::Interface::add_effective_exptime_keys";
     std::stringstream message;
 
-    if ( this->rowdeltaparam.empty() ) {
-      logwrite( function, "NOTICE:ROWDELTA_PARAM not defined in configuration file--exposure time unknown" );
-      return;
-    }
-
-    std::string value;
-    if ( this->read_parameter( this->rowdeltaparam, value ) != NO_ERROR ) {
-      logwrite( function, "NOTICE:unable to read "+this->rowdeltaparam+"--exposure time unknown" );
-      return;
-    }
-
     long rowdelta;
-    try {
-      rowdelta = std::stol( value );
-    }
-    catch ( std::exception & ) {
-      logwrite( function, "NOTICE:invalid "+this->rowdeltaparam+"="+value+"--exposure time unknown" );
-      return;
-    }
+    if ( this->read_rowdelta( rowdelta ) != NO_ERROR ) return;
 
-    message << "ROWDELTA=" << rowdelta << "// rows between reset and read (" << this->rowdeltaparam << ")";
+    message << "ROWDELTA="<< rowdelta << "// rows between reset and read (" << this->rowdeltaparam << ")";
     info.systemkeys.addkey( message.str() );
 
     if ( !( this->linetime_us > 0 ) ) {
@@ -4611,19 +4682,100 @@ namespace Archon {
     message.str(""); message << "LINETIME=" << this->linetime_us << "// line time in usec";
     info.systemkeys.addkey( message.str() );
 
+    message.str(""); message << "ROWOFFS=" << this->rowdelta_offset << "// line times beyond ROWDELTA";
+    info.systemkeys.addkey( message.str() );
+
+    message.str(""); message << "ROWOFERR=" << this->rowdelta_offset_err << "// uncertainty of ROWOFFS";
+    info.systemkeys.addkey( message.str() );
+
+    message.str(""); message << "PIXT0=" << this->pixel_t0_us << "// usec from reset release to first sample";
+    info.systemkeys.addkey( message.str() );
+
+    message.str(""); message << "PIXTIME=" << this->pixel_time_us << "// usec per sample";
+    info.systemkeys.addkey( message.str() );
+
+    message.str(""); message << "PIXK=" << this->pixel_k << "// sample index EXPTIME refers to";
+    info.systemkeys.addkey( message.str() );
+
     // EXPTIME is in the same unit as the exptime command uses, so that the
     // keyword means the same thing in every mode
     //
-    double exptime = rowdelta * this->linetime_us / ( info.exposure_time.unit()=="s" ? 1.0e6 : 1.0e3 );
-    message.str(""); message << "EXPTIME=" << exptime << "// effective exposure time in "
-                             << info.exposure_time.unit() << " (ROWDELTA x LINETIME)";
+    std::string unit = info.exposure_time.unit();
+    double scale     = ( unit=="s" ? 1.0e6 : 1.0e3 );
+    double exptime   = this->effective_exptime_us( rowdelta ) / scale;
+    double err       = this->rowdelta_offset_err * this->linetime_us / scale;
+    message.str(""); message << std::fixed << std::setprecision( unit=="s" ? 6 : 3 )
+                             << "EXPTIME=" << exptime << "// exposure time in " << unit
+                             << " at sample " << this->pixel_k << " +/- " << err;
     info.systemkeys.addkey( message.str() );
 
-    message.str(""); message << "effective exposure time " << exptime << " " << info.exposure_time.unit()
-                             << " = " << rowdelta << " rows x " << this->linetime_us << " usec";
+    message.str(""); message << "effective exposure time " << exptime << " " << unit
+                             << " = ( " << rowdelta << " + " << this->rowdelta_offset << " ) rows x "
+                             << this->linetime_us << " usec + " << this->pixel_t0_us << " usec + "
+                             << this->pixel_k << " x " << this->pixel_time_us << " usec";
     logwrite( function, message.str() );
   }
   /***** Archon::Interface::add_effective_exptime_keys ************************/
+
+
+  /***** Archon::Interface::read_rowdelta *************************************/
+  /**
+   * @brief      read the row delta from the Archon
+   * @details    The row delta is the number of rows between reset and read,
+   *             held in the ACF parameter named by ROWDELTA_PARAM.
+   * @param[out] rowdelta  rows between reset and read
+   * @return     ERROR | NO_ERROR
+   *
+   */
+  long Interface::read_rowdelta( long &rowdelta ) {
+    std::string function = "Archon::Interface::read_rowdelta";
+
+    if ( this->rowdeltaparam.empty() ) {
+      logwrite( function, "NOTICE:ROWDELTA_PARAM not defined in configuration file--exposure time unknown" );
+      return ERROR;
+    }
+
+    std::string value;
+    if ( this->read_parameter( this->rowdeltaparam, value ) != NO_ERROR ) {
+      logwrite( function, "NOTICE:unable to read "+this->rowdeltaparam+"--exposure time unknown" );
+      return ERROR;
+    }
+
+    try {
+      rowdelta = std::stol( value );
+    }
+    catch ( std::exception & ) {
+      logwrite( function, "NOTICE:invalid "+this->rowdeltaparam+"="+value+"--exposure time unknown" );
+      return ERROR;
+    }
+
+    return NO_ERROR;
+  }
+  /***** Archon::Interface::read_rowdelta *************************************/
+
+
+  /***** Archon::Interface::effective_exptime_us ******************************/
+  /**
+   * @brief      compute the effective exposure time from the row delta
+   * @details    For modes whose exposure is a number of rows, the time from
+   *             reset to read of a pixel is
+   *               ( rowdelta + ROWDELTA_OFFSET ) x LINETIME
+   *               + PIXEL_T0 + PIXEL_TIME x PIXEL_K
+   *             where ROWDELTA_OFFSET is the number of line times between reset
+   *             and read beyond the row delta, PIXEL_T0 the time from reset
+   *             release to the first sample of a line, PIXEL_TIME the time per
+   *             sample, and PIXEL_K the sample index, in readout order within
+   *             a tap, that the result refers to. All come from the
+   *             configuration file and are 0 if not given there.
+   * @param[in]  rowdelta  rows between reset and read
+   * @return     exposure time in usec
+   *
+   */
+  double Interface::effective_exptime_us( long rowdelta ) {
+    return ( rowdelta + this->rowdelta_offset ) * this->linetime_us
+           + this->pixel_t0_us + this->pixel_time_us * this->pixel_k;
+  }
+  /***** Archon::Interface::effective_exptime_us ******************************/
 
 
   /***** Archon::Interface::get_status_key ************************************/
