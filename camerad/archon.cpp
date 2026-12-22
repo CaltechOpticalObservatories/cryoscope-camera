@@ -4878,8 +4878,9 @@ namespace Archon {
     // This ensures that, if the client doesn't set these values then the server will have the
     // same default values that the ACF has, rather than hope that the ACF programmer picks
     // their defaults to match mine.
+    // Modes whose exposure is a number of rows do not use the exposure time, so it is not read.
     //
-    if ( ! this->camera_info.exposure_time.is_set() ) {
+    if ( ! this->camera_info.exposure_time.is_set() && ! this->modemap[mode].exposure_time_effective ) {
       logwrite( function, "NOTICE:exptime has not been set--will read from Archon" );
       this->camera.async.enqueue( "NOTICE:exptime has not been set--will read from Archon" );
 
@@ -7026,6 +7027,10 @@ if ( this->modemap[mode].subtract_reset ) {
     std::stringstream message;
     long ret=NO_ERROR;
 
+    if ( this->modeselected && this->modemap[this->camera_info.current_observing_mode].exposure_time_effective ) {
+      return this->effective_exptime( exptime_in, retstring );
+    }
+
     if ( !exptime_in.empty() ) {
       if ( exptime_in.find(".") != std::string::npos ) {
       this->camera.log_error( function, "must be a whole number" );
@@ -7104,6 +7109,53 @@ if ( this->modemap[mode].subtract_reset ) {
     return ret;
   }
   /***** Archon::Interface::exptime *******************************************/
+
+
+  /***** Archon::Interface::effective_exptime *********************************/
+  /**
+   * @brief      get the exposure time in modes whose exposure is a number of rows
+   * @details    In these modes the exposure time is set by the row delta
+   *             (rrdelta), so it can be read but not set. It is returned in the
+   *             unit of the exptime command. Unlike exptime(), no EXPTIME key is
+   *             added to the systemkeys; add_effective_exptime_keys() adds it at
+   *             expose time.
+   * @param[in]  exptime_in  must be empty
+   * @param[out] retstring   "<exptime> <unit>"
+   * @return     ERROR | NO_ERROR
+   *
+   */
+  long Interface::effective_exptime(std::string exptime_in, std::string &retstring) {
+    std::string function = "Archon::Interface::effective_exptime";
+    std::stringstream message;
+
+    if ( !exptime_in.empty() ) {
+      this->camera.log_error( function, "exposure time is set by "+CAMERAD_RRDELTA+" in mode "
+                                        +this->camera_info.current_observing_mode );
+      retstring="invalid_argument";
+      return ERROR;
+    }
+
+    long rowdelta;
+    if ( this->read_rowdelta( rowdelta ) != NO_ERROR ) {
+      this->camera.log_error( function, "row delta unknown" );
+      return ERROR;
+    }
+
+    if ( !( this->linetime_us > 0 ) ) {
+      this->camera.log_error( function, "line time unknown" );
+      return ERROR;
+    }
+
+    std::string unit = this->camera_info.exposure_time.unit();
+    message << std::fixed << std::setprecision( unit=="s" ? 6 : 3 )
+            << this->effective_exptime_us( rowdelta ) / ( unit=="s" ? 1.0e6 : 1.0e3 ) << " " << unit;
+    retstring = message.str();
+
+    logwrite( function, "exposure time is "+retstring );
+
+    return NO_ERROR;
+  }
+  /***** Archon::Interface::effective_exptime *********************************/
 
 
   /** Camera::Camera::shutter *************************************************/
