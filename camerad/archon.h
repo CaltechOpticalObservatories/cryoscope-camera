@@ -540,6 +540,11 @@ for (int i=0; i<5; i++) {
         bool is_bidirectional;     //!< do alternating channels read out in alternating directions?
         bool is_refsub;            //!< should I subtract the reference channel?
         double linetime_us;        //!< detector line time in usec, 0 if unknown
+        double rowdelta_offset;     //!< line times between reset and read beyond the row delta
+        double rowdelta_offset_err; //!< uncertainty of rowdelta_offset, in line times
+        double pixel_t0_us;         //!< usec from reset release to the first sample of a line
+        double pixel_time_us;       //!< usec per sample
+        double pixel_k;             //!< sample index, in readout order within a tap, that the exposure time refers to
         int win_hstart;
         int win_hstop;
         int win_vstart;
@@ -666,6 +671,8 @@ for (int i=0; i<5; i++) {
 
         void add_filename_key();
         void add_effective_exptime_keys( Camera::Information &info );
+        long read_rowdelta( long &rowdelta );
+        double effective_exptime_us( long rowdelta );
 
         long get_status_key( std::string key, std::string &value );     /// get value for indicated key from STATUS string
 
@@ -706,6 +713,7 @@ for (int i=0; i<5; i++) {
         long fast_set_parameter(std::string parameter);
 
         long exptime(std::string exptime_in, std::string &retstring);
+        long effective_exptime(std::string exptime_in, std::string &retstring);
 
         void copy_keydb(); /// copy user keyword database into camera_info
         void load_telemkeys(); /// read telemetry keyword file into camera_info

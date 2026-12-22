@@ -575,64 +575,28 @@ void doit(Network::TcpSocket sock) {
         } else if (cmd == "load") {
             if (args.empty()) ret = server.load_firmware(retstring);
             else ret = server.load_firmware(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "basename") {
             ret = server.camera.basename(args, retstring);
-            sock.Write(retstring);
-            sock.Write(" ");
         } else if (cmd == "imnum") {
             ret = server.camera.imnum(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "imdir") {
             ret = server.camera.imdir(args, retstring);
-            sock.Write(retstring);
-            sock.Write(" ");
         } else if (cmd == "autodir") {
             ret = server.camera.autodir(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "datacube") {
             ret = server.camera.datacube(args, retstring);
-            sock.Write(retstring);
-            sock.Write(" ");
         } else if (cmd == "longerror") {
             ret = server.camera.longerror(args, retstring);
-            sock.Write(retstring);
-            sock.Write(" ");
         } else if (cmd == "preexposures") {
             ret = server.camera_info.pre_exposures(args, retstring);
-            sock.Write(retstring);
-            sock.Write(" ");
         } else if (cmd == "cubeamps") {
             ret = server.camera.cubeamps(args, retstring);
-            sock.Write(retstring);
-            sock.Write(" ");
         } else if (cmd == "fitsnaming") {
             ret = server.camera.fitsnaming(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "shutter") {
             ret = server.shutter(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "writekeys") {
             ret = server.camera.writekeys(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "key") {
             const std::lock_guard<std::mutex> lock(server.userkeys_mutex);
             if (args.compare(0, 4, "list") == 0) {
@@ -693,12 +657,10 @@ void doit(Network::TcpSocket sock) {
     else
     if (cmd=="hroi") {
         ret = server.hroi( args, retstring );
-        if (!retstring.empty()) { sock.Write(retstring); sock.Write(" "); }
     }
     else
     if (cmd=="hwindow") {
         ret = server.hwindow( args, retstring );
-        if (!retstring.empty()) { sock.Write(retstring); sock.Write(" "); }
     }
     else
     if (cmd==CAMERAD_RRDELTA) {
@@ -710,10 +672,6 @@ void doit(Network::TcpSocket sock) {
         }
         else if (cmd == "roi") {
             ret = server.region_of_interest(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "isopen") {
             retstring = server.archon.isconnected() ? "true" : "false";
             ret = NO_ERROR;
@@ -734,19 +692,11 @@ void doit(Network::TcpSocket sock) {
             } else ret = server.set_camera_mode(args);
         } else if (cmd == "getp") {
             ret = server.get_parameter(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "setp") {
             ret = server.set_parameter(args);
         } else if (cmd == "loadtiming") {
             if (args.empty()) ret = server.load_timing(retstring);
             else ret = server.load_timing(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "inreg") {
             ret = server.inreg(args);
         } else if (cmd == "printstatus") {
@@ -758,43 +708,19 @@ void doit(Network::TcpSocket sock) {
             ret = server.write_frame();
         } else if (cmd == "cds") {
             ret = server.cds(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "heater") {
             ret = server.heater(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "sensor") {
             ret = server.sensor(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "longexposure") {
             ret = server.longexposure(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "hdrshift") {
             ret = server.hdrshift(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "trigin") {
             ret = server.trigin(args);
         }
         else if (cmd=="autofetch") {
             ret = server.autofetch(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write( " ");
-            }
         }
         else if ( cmd == "fetchlog" ) {
           ret = server.fetchlog();
@@ -831,37 +757,23 @@ void doit(Network::TcpSocket sock) {
         }
         else if (cmd == "exptime") {
             ret = server.exptime(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         }
         else if (!retstring.empty()) {
                 sock.Write(retstring);
                 sock.Write(" ");
         } else if (cmd == "bias") {
             ret = server.bias(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "echo") {
             sock.Write(args);
             sock.Write("\n");
         } else if (cmd == "interface") {
             ret = server.interface(retstring);
-            sock.Write(retstring);
-            sock.Write(" ");
         }
         else if (cmd =="power") {
             ret = server.power( args, retstring );
         }
         else if (cmd == "test") {
             ret = server.test(args, retstring);
-            if (!retstring.empty()) {
-                sock.Write(retstring);
-                sock.Write(" ");
-            }
         } else if (cmd == "native") {
             try {
                 // Uppercase the command but not its arguments. Archon commands are
