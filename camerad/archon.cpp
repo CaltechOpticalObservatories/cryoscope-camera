@@ -4704,9 +4704,9 @@ namespace Archon {
     double scale     = ( unit=="s" ? 1.0e6 : 1.0e3 );
     double exptime   = this->effective_exptime_us( rowdelta ) / scale;
     double err       = this->rowdelta_offset_err * this->linetime_us / scale;
-    message.str(""); message << std::fixed << std::setprecision( unit=="s" ? 6 : 3 )
-                             << "EXPTIME=" << exptime << "// exposure time in " << unit
-                             << " at sample " << this->pixel_k << " +/- " << err;
+    message.str(""); message << "EXPTIME=" << std::fixed << std::setprecision( unit=="s" ? 6 : 3 ) << exptime
+                             << "// exposure time in " << unit << " at sample " << std::defaultfloat << this->pixel_k
+                             << " +/- " << std::fixed << err;
     info.systemkeys.addkey( message.str() );
 
     message.str(""); message << "effective exposure time " << exptime << " " << unit
