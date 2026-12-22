@@ -80,6 +80,7 @@ namespace Camera {
         void exit_cleanly(void) {
             std::string function = "Camera::Server::exit_cleanly";
             this->disconnect_controller();
+            this->camera.status.shutdown();
             logwrite(function, "server exiting");
             exit(EXIT_SUCCESS);
         }
@@ -169,6 +170,47 @@ namespace Camera {
                 // MESSAGEGROUP
                 if (config.param[entry]=="MESSAGEGROUP") {
                     this->messagegroup = config.arg[entry];
+                    message.str("");
+                    message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+                    logwrite(function, message.str());
+                    this->camera.async.enqueue(message.str());
+                    applied++;
+                }
+
+                // MQTT_HOST: broker for status publishing, status is not published if not set
+                if (config.param[entry]=="MQTT_HOST") {
+                    this->camera.status.host = config.arg[entry];
+                    message.str("");
+                    message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+                    logwrite(function, message.str());
+                    this->camera.async.enqueue(message.str());
+                    applied++;
+                }
+
+                // MQTT_PORT
+                if (config.param[entry]=="MQTT_PORT") {
+                    int port;
+                    try {
+                        port = std::stoi(config.arg[entry]);
+                    } catch (std::invalid_argument &) {
+                        this->camera.log_error(function, "bad MQTT_PORT: unable to convert to integer");
+                        return (ERROR);
+                    }
+                    catch (std::out_of_range &) {
+                        this->camera.log_error(function, "MQTT_PORT number out of integer range");
+                        return (ERROR);
+                    }
+                    this->camera.status.port = port;
+                    message.str("");
+                    message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
+                    logwrite(function, message.str());
+                    this->camera.async.enqueue(message.str());
+                    applied++;
+                }
+
+                // MQTT_TOPIC: status topics are MQTT_TOPIC/<item>
+                if (config.param[entry]=="MQTT_TOPIC") {
+                    this->camera.status.prefix = config.arg[entry];
                     message.str("");
                     message << "CONFIG:" << config.param[entry] << "=" << config.arg[entry];
                     logwrite(function, message.str());

@@ -281,6 +281,13 @@ int main(int argc, char **argv) {
     Network::UdpSocket async(server.messageport, server.messagegroup);
     std::thread(async_main, async).detach();
 
+    // Start publishing status to MQTT. This is not needed to operate the
+    // camera, so an error here is logged but doesn't stop camerad.
+    //
+    if (server.camera.status.connect() != NO_ERROR) {
+        logwrite(function, "ERROR starting MQTT client: status will not be published");
+    }
+
     // thread to start a new logbook each day
     //
     std::thread(new_log_day).detach();

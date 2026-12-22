@@ -22,6 +22,7 @@
 #include "logentry.h"
 #include "utilities.h"
 #include "camerad_commands.h"
+#include "status_publisher.h"
 
 // handy snprintf shortcut
 #define SNPRINTF(VAR, ...) { snprintf(VAR, sizeof(VAR), __VA_ARGS__); }
@@ -67,6 +68,7 @@ namespace Camera {
         bool is_userkeys_persist;   //!< should userkeys persist or be cleared after each exposure?
         std::string telemkeys_file; //!< file of telemetry keys read at each exposure, empty for none
         Common::Queue async; /// message queue object
+        StatusPublisher status; /// publishes status to MQTT
 
         void set_abortstate(bool state);
 
