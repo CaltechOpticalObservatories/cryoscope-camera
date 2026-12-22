@@ -458,6 +458,7 @@ namespace Archon {
       return ERROR;
     }
 
+    this->camera.status.set( "compression", {{"compression", this->camera_info.fits_compression_type}} );
     retstring=this->camera_info.fits_compression_type;
     return NO_ERROR;
   }
@@ -709,6 +710,7 @@ namespace Archon {
     }
 
     this->camera.async.enqueue( "POWER:"+this->camera.power_status_name() );
+    this->camera.status.set( "power", {{"power", this->camera.power_status_name()}} );
 
     return this->camera.power_status;
   }
@@ -1461,6 +1463,7 @@ namespace Archon {
     message << "socket connection to " << this->archon.gethost() << ":" << this->archon.getport() << " "
             << "established on fd " << this->archon.getfd();
     logwrite(function, message.str());
+    this->camera.status.set( "open", {{"open", true}} );
 
     // Get the current system information for the installed modules
     //
@@ -1580,6 +1583,7 @@ namespace Archon {
     // close the socket file descriptor to the Archon controller
     //
     error = this->archon.Close();
+    this->camera.status.set( "open", {{"open", this->archon.isconnected()}} );
 
     // Free the memory
     //
@@ -2560,6 +2564,7 @@ namespace Archon {
     if (error != NO_ERROR) error = this->fetchlog();
 
     this->modeselected = false;           // require that a mode be selected after loading new firmware
+    this->camera.status.set( "mode", {{"mode", ""}} );
 
     return error;
   }
@@ -2814,6 +2819,7 @@ namespace Archon {
     if ( error == NO_ERROR ) {
       this->camera_info.current_observing_mode = mode;     // identify the newly selected mode in the camera_info class object
       this->modeselected = true;                           // a valid mode has been selected
+      this->camera.status.set( "mode", {{"mode", mode}} );
 
       message.str(""); message << "new mode: " << mode << " will use " << this->camera_info.bytes_per_pixel << " Bytes per pixel";
       logwrite(function, message.str());
@@ -7097,6 +7103,8 @@ if ( this->modemap[mode].subtract_reset ) {
     message.str(""); message << "EXPTIME=" << this->camera_info.exposure_time.value()
                              << " // exposure time in " << this->camera_info.exposure_time.unit();
     this->systemkeys.addkey( message.str() );
+    this->camera.status.set( "exptime", {{"exptime", this->camera_info.exposure_time.value()},
+                                         {"unit", this->camera_info.exposure_time.unit()}} );
 
     // prepare the return value
     //
@@ -7946,6 +7954,9 @@ if ( this->modemap[mode].subtract_reset ) {
         return ERROR;
       }
     }
+
+    this->camera.status.set( "exptime", {{"exptime", this->camera_info.exposure_time.value()},
+                                         {"unit", this->camera_info.exposure_time.unit()}} );
 
     // prepare the return value
     //
