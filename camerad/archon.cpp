@@ -282,7 +282,7 @@ namespace Archon {
     // Help
     //
     if ( args == "?" || args == "help" ) {
-      retstring = CAMERAD_REFSUB;
+      retstring = CAMERAD_RRDELTA;
       retstring.append( " [ <value> ]\n" );
       retstring.append( "   Set/get "+this->rowdeltaparam+" for enhancedrx mode\n" );
       retstring.append( "   If no argument provided then the current value is returned.\n" );
