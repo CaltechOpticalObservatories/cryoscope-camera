@@ -673,6 +673,7 @@ for (int i=0; i<5; i++) {
         void add_effective_exptime_keys( Camera::Information &info );
         long read_rowdelta( long &rowdelta );
         double effective_exptime_us( long rowdelta );
+        void publish_exptime();
 
         long get_status_key( std::string key, std::string &value );     /// get value for indicated key from STATUS string
 

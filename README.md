@@ -102,9 +102,56 @@ the broker.
 | `lastfile`    | `file`, `status`: `COMPLETE` or `ERROR`              |
 | `compression` | `compression`                                        |
 
+Example payloads, as published:
+
+| item          | payload                                                                 |
+|---------------|-------------------------------------------------------------------------|
+| `online`      | `{"Timestamp":1766451977543,"online":true}`                             |
+| `power`       | `{"Timestamp":1766451977543,"power":"ON"}`                              |
+| `open`        | `{"Timestamp":1766451977543,"open":true}`                               |
+| `mode`        | `{"Timestamp":1766451977543,"mode":"VIDEORX"}`                          |
+| `state`       | `{"Timestamp":1766451977543,"state":"exposing"}`                        |
+| `frame`       | `{"Timestamp":1766451977543,"frame":2,"nframes":3}`                     |
+| `exptime`     | `{"Timestamp":1766451977543,"exptime":100,"unit":"ms"}`                 |
+| `imnum`       | `{"Timestamp":1766451977543,"imnum":6}`                                 |
+| `lastfile`    | `{"Timestamp":1766451977543,"file":"/data/cryoscope_0005.fits","status":"COMPLETE"}` |
+| `compression` | `{"Timestamp":1766451977543,"compression":"rice"}`                      |
+
+- `power` is one of `UNKNOWN`, `NOCONFIG`, `OFF`, `INTERMEDIATE`, `ON`,
+  `STANDBY`, `MISSING` or `ERROR`.
+- `mode` is `""` until a mode is selected, and again after an ACF is loaded.
+- `unit` is `ms`, or `s` when `longexposure` is on.
+- In modes whose exposure is a number of rows (enhancedrx), `exptime` is the
+  effective exposure time, computed from the row delta, to 1 usec, e.g.
+  `{"exptime":12.346,"unit":"ms"}`, or `null` if it cannot be computed.
+- `compression` is one of `none`, `rice`, `gzip` or `plio`.
+- `file` is the full path, with the extension for the compression in use.
+- The Last Will, published by the broker when camerad is lost, is
+  `{"online":false}` with no `Timestamp`.
+- Keys are in alphabetical order; don't rely on their order.
+
+`expose 3` publishes, in order:
+
+    state     {"state":"exposing"}
+    frame     {"frame":0,"nframes":3}
+    frame     {"frame":1,"nframes":3}
+    frame     {"frame":2,"nframes":3}
+    state     {"state":"readout"}
+    frame     {"frame":3,"nframes":3}
+    imnum     {"imnum":...}
+    lastfile  {"file":"...","status":"COMPLETE"}
+    state     {"state":"idle"}
+
+(`Timestamp` omitted.) `state` stays `exposing` between frames and becomes
+`readout` when the last frame's readout begins. `idle` is published however
+`expose` ends, including on error. `nframes` is the N in `expose N`.
+
 To watch:
 
-    mosquitto_sub -h <broker> -v -t 'Cryoscope/camerad/#'
+    mosquitto_sub -h <broker> -u "$CAMERAD_MQTT_USER" -P "$CAMERAD_MQTT_PASS" -v -t 'Cryoscope/camerad/#'
+
+or put `-u <user>` and `-P <pass>` on separate lines in `~/.config/mosquitto_sub`
+(mode 600), which `mosquitto_sub` reads for default options.
 
 Credentials, if the broker needs them, come from `CAMERAD_MQTT_USER` and
 `CAMERAD_MQTT_PASS`. Put them in `~/.config/cryoscope/camerad.env`, mode 600,

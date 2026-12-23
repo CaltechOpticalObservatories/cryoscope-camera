@@ -351,6 +351,8 @@ namespace Archon {
     if (error!=NO_ERROR) retstring="not_set";
     else error = this->get_parameter( this->rowdeltaparam, retstring );
 
+    this->publish_exptime();
+
     return error;
   }
   /***** Archon::Interface::rrdelta *******************************************/
@@ -397,6 +399,7 @@ namespace Archon {
         return ERROR;
       }
       this->linetime_us = value;
+      this->publish_exptime();
     }
 
     message << this->linetime_us;
@@ -2565,6 +2568,7 @@ namespace Archon {
 
     this->modeselected = false;           // require that a mode be selected after loading new firmware
     this->camera.status.set( "mode", {{"mode", ""}} );
+    this->publish_exptime();
 
     return error;
   }
@@ -2820,6 +2824,7 @@ namespace Archon {
       this->camera_info.current_observing_mode = mode;     // identify the newly selected mode in the camera_info class object
       this->modeselected = true;                           // a valid mode has been selected
       this->camera.status.set( "mode", {{"mode", mode}} );
+      this->publish_exptime();
 
       message.str(""); message << "new mode: " << mode << " will use " << this->camera_info.bytes_per_pixel << " Bytes per pixel";
       logwrite(function, message.str());
@@ -7128,8 +7133,7 @@ if ( this->modemap[mode].subtract_reset ) {
     message.str(""); message << "EXPTIME=" << this->camera_info.exposure_time.value()
                              << " // exposure time in " << this->camera_info.exposure_time.unit();
     this->systemkeys.addkey( message.str() );
-    this->camera.status.set( "exptime", {{"exptime", this->camera_info.exposure_time.value()},
-                                         {"unit", this->camera_info.exposure_time.unit()}} );
+    this->publish_exptime();
 
     // prepare the return value
     //
@@ -7189,6 +7193,34 @@ if ( this->modemap[mode].subtract_reset ) {
     return NO_ERROR;
   }
   /***** Archon::Interface::effective_exptime *********************************/
+
+
+  /***** Archon::Interface::publish_exptime ***********************************/
+  /**
+   * @brief      publish the exposure time that applies to the current mode
+   * @details    In modes whose exposure is a number of rows this is the
+   *             effective exposure time, computed from the row delta read from
+   *             Archon, to 1 usec, or null if it cannot be computed. Otherwise
+   *             it is the commanded exposure time. Either is in the unit of the
+   *             exptime command.
+   *
+   */
+  void Interface::publish_exptime() {
+    std::string unit = this->camera_info.exposure_time.unit();
+
+    if ( this->modeselected && this->modemap[this->camera_info.current_observing_mode].exposure_time_effective ) {
+      nlohmann::json exptime;  // null unless computed
+      long rowdelta;
+      if ( this->linetime_us > 0 && this->read_rowdelta( rowdelta ) == NO_ERROR ) {
+        exptime = std::round( this->effective_exptime_us( rowdelta ) ) / ( unit=="s" ? 1.0e6 : 1.0e3 );
+      }
+      this->camera.status.set( "exptime", {{"exptime", exptime}, {"unit", unit}} );
+    }
+    else {
+      this->camera.status.set( "exptime", {{"exptime", this->camera_info.exposure_time.value()}, {"unit", unit}} );
+    }
+  }
+  /***** Archon::Interface::publish_exptime ***********************************/
 
 
   /** Camera::Camera::shutter *************************************************/
@@ -7980,8 +8012,7 @@ if ( this->modemap[mode].subtract_reset ) {
       }
     }
 
-    this->camera.status.set( "exptime", {{"exptime", this->camera_info.exposure_time.value()},
-                                         {"unit", this->camera_info.exposure_time.unit()}} );
+    this->publish_exptime();
 
     // prepare the return value
     //
