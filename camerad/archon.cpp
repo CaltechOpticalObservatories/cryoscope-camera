@@ -4852,6 +4852,13 @@ namespace Archon {
     std::string nseqstr;
     int nseq;
 
+    // publish state idle whenever this function returns, by any path
+    //
+    struct IdleOnReturn {
+      Camera::StatusPublisher &status;
+      ~IdleOnReturn() { status.set( "state", {{"state", "idle"}} ); }
+    } idle_on_return{ this->camera.status };
+
     std::string mode = this->camera_info.current_observing_mode;            // local copy for convenience
 
     if ( ! this->modeselected ) {
@@ -5094,6 +5101,13 @@ namespace Archon {
       return error;
     }
 
+    // frames read so far, of the nframes requested, not counting pre-exposures
+    //
+    int nframes = nseq - this->camera_info.num_pre_exposures;
+    int frames_read = 0;
+    this->camera.status.set( "state", {{"state", "exposing"}} );
+    this->camera.status.set( "frame", {{"frame", frames_read}, {"nframes", nframes}} );
+
     // Wait for any pre-exposures. These frames are never read from the Archon.
     // Instead just wait for the exposure delay then the readout, until
     // all pre_exposures have finished.
@@ -5187,6 +5201,8 @@ namespace Archon {
     // ******** first frame here ********
     // **********************************
 
+    if ( frames_read + 1 >= nframes ) this->camera.status.set( "state", {{"state", "readout"}} );
+
     // Wait for detector readout into Archon internal frame buffer
     //
     error = this->wait_for_readout();
@@ -5210,6 +5226,8 @@ namespace Archon {
       this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
       return error;
     }
+
+    this->camera.status.set( "frame", {{"frame", ++frames_read}, {"nframes", nframes}} );
 
     // Always deinterlace first frame.
     // Write here only if save_unp is set.
@@ -5322,6 +5340,8 @@ simplify for cryoscope *****/
 
         if (this->camera.writekeys_when=="after") this->copy_keydb();   // copy the ACF and userkeys database into camera_info
 
+        if ( frames_read + 1 >= nframes ) this->camera.status.set( "state", {{"state", "readout"}} );
+
         // Wait for detector readout into Archon internal frame buffer
         //
         error = this->wait_for_readout();
@@ -5350,6 +5370,8 @@ simplify for cryoscope *****/
           this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
           return error;
         }
+
+        this->camera.status.set( "frame", {{"frame", ++frames_read}, {"nframes", nframes}} );
 
         // De-interlace each subsequent frame
         //
@@ -5516,6 +5538,9 @@ if ( this->modemap[mode].subtract_reset ) {
     if (file_short_unp)  file_short_unp->complete();
     if (file_ulong_unp)  file_ulong_unp->complete();
     if (file_ushort_unp) file_ushort_unp->complete();
+
+    this->camera.status.set( "lastfile", {{"file", this->camera_info.fits_name},
+                                          {"status", ( error==NO_ERROR ? "COMPLETE" : "ERROR" )}} );
 
     // remember the cubeamps setting used for the last completed exposure
     // TODO revisit once region-of-interest is implemented
