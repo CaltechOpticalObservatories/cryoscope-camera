@@ -105,6 +105,20 @@ endif ()
 # End interface setup
 # ----------------------------------------------------------------------------
 
+# ----------------------------------------------------------------------------
+# Status publishing to MQTT needs libmosquitto and nlohmann/json
+# ----------------------------------------------------------------------------
+
+find_path(MOSQUITTO_INCLUDE_DIR mosquitto.h)
+find_library(MOSQUITTO_LIB mosquitto)
+find_path(NLOHMANN_INCLUDE_DIR nlohmann/json.hpp)
+
+if (NOT MOSQUITTO_INCLUDE_DIR OR NOT MOSQUITTO_LIB OR NOT NLOHMANN_INCLUDE_DIR)
+    message(FATAL_ERROR " camerad needs libmosquitto and nlohmann/json: install libmosquitto-dev and nlohmann-json3-dev")
+endif ()
+
+include_directories(${MOSQUITTO_INCLUDE_DIR} ${NLOHMANN_INCLUDE_DIR})
+
 # Now add the defined interface target:
 #
 add_library(${INTERFACE_TARGET} ${INTERFACE_SOURCE})
@@ -113,6 +127,7 @@ target_include_directories(${INTERFACE_TARGET} PUBLIC ${INTERFACE_INCLUDES})
 
 add_library(camera STATIC
         ${CAMERA_DIR}/camera.cpp
+        ${CAMERA_DIR}/status_publisher.cpp
 )
 
 # ----------------------------------------------------------------------------
@@ -154,6 +169,7 @@ target_link_libraries(camerad
         Boost::chrono
         pthread
         ${BOOST_INCLUDES}
+        ${MOSQUITTO_LIB}
 )
 
 target_link_libraries(camerad ${CARC_BASE})

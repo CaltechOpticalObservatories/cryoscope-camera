@@ -351,6 +351,8 @@ namespace Archon {
     if (error!=NO_ERROR) retstring="not_set";
     else error = this->get_parameter( this->rowdeltaparam, retstring );
 
+    this->publish_exptime();
+
     return error;
   }
   /***** Archon::Interface::rrdelta *******************************************/
@@ -397,6 +399,7 @@ namespace Archon {
         return ERROR;
       }
       this->linetime_us = value;
+      this->publish_exptime();
     }
 
     message << this->linetime_us;
@@ -458,6 +461,7 @@ namespace Archon {
       return ERROR;
     }
 
+    this->camera.status.set( "compression", {{"compression", this->camera_info.fits_compression_type}} );
     retstring=this->camera_info.fits_compression_type;
     return NO_ERROR;
   }
@@ -709,6 +713,7 @@ namespace Archon {
     }
 
     this->camera.async.enqueue( "POWER:"+this->camera.power_status_name() );
+    this->camera.status.set( "power", {{"power", this->camera.power_status_name()}} );
 
     return this->camera.power_status;
   }
@@ -1461,6 +1466,7 @@ namespace Archon {
     message << "socket connection to " << this->archon.gethost() << ":" << this->archon.getport() << " "
             << "established on fd " << this->archon.getfd();
     logwrite(function, message.str());
+    this->camera.status.set( "open", {{"open", true}} );
 
     // Get the current system information for the installed modules
     //
@@ -1580,6 +1586,7 @@ namespace Archon {
     // close the socket file descriptor to the Archon controller
     //
     error = this->archon.Close();
+    this->camera.status.set( "open", {{"open", this->archon.isconnected()}} );
 
     // Free the memory
     //
@@ -2560,6 +2567,8 @@ namespace Archon {
     if (error != NO_ERROR) error = this->fetchlog();
 
     this->modeselected = false;           // require that a mode be selected after loading new firmware
+    this->camera.status.set( "mode", {{"mode", ""}} );
+    this->publish_exptime();
 
     return error;
   }
@@ -2814,6 +2823,8 @@ namespace Archon {
     if ( error == NO_ERROR ) {
       this->camera_info.current_observing_mode = mode;     // identify the newly selected mode in the camera_info class object
       this->modeselected = true;                           // a valid mode has been selected
+      this->camera.status.set( "mode", {{"mode", mode}} );
+      this->publish_exptime();
 
       message.str(""); message << "new mode: " << mode << " will use " << this->camera_info.bytes_per_pixel << " Bytes per pixel";
       logwrite(function, message.str());
@@ -4846,6 +4857,13 @@ namespace Archon {
     std::string nseqstr;
     int nseq;
 
+    // publish state idle whenever this function returns, by any path
+    //
+    struct IdleOnReturn {
+      Camera::StatusPublisher &status;
+      ~IdleOnReturn() { status.set( "state", {{"state", "idle"}} ); }
+    } idle_on_return{ this->camera.status };
+
     std::string mode = this->camera_info.current_observing_mode;            // local copy for convenience
 
     if ( ! this->modeselected ) {
@@ -5088,6 +5106,13 @@ namespace Archon {
       return error;
     }
 
+    // frames read so far, of the nframes requested, not counting pre-exposures
+    //
+    int nframes = nseq - this->camera_info.num_pre_exposures;
+    int frames_read = 0;
+    this->camera.status.set( "state", {{"state", "exposing"}} );
+    this->camera.status.set( "frame", {{"frame", frames_read}, {"nframes", nframes}} );
+
     // Wait for any pre-exposures. These frames are never read from the Archon.
     // Instead just wait for the exposure delay then the readout, until
     // all pre_exposures have finished.
@@ -5181,6 +5206,8 @@ namespace Archon {
     // ******** first frame here ********
     // **********************************
 
+    if ( frames_read + 1 >= nframes ) this->camera.status.set( "state", {{"state", "readout"}} );
+
     // Wait for detector readout into Archon internal frame buffer
     //
     error = this->wait_for_readout();
@@ -5204,6 +5231,8 @@ namespace Archon {
       this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
       return error;
     }
+
+    this->camera.status.set( "frame", {{"frame", ++frames_read}, {"nframes", nframes}} );
 
     // Always deinterlace first frame.
     // Write here only if save_unp is set.
@@ -5316,6 +5345,8 @@ simplify for cryoscope *****/
 
         if (this->camera.writekeys_when=="after") this->copy_keydb();   // copy the ACF and userkeys database into camera_info
 
+        if ( frames_read + 1 >= nframes ) this->camera.status.set( "state", {{"state", "readout"}} );
+
         // Wait for detector readout into Archon internal frame buffer
         //
         error = this->wait_for_readout();
@@ -5344,6 +5375,8 @@ simplify for cryoscope *****/
           this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
           return error;
         }
+
+        this->camera.status.set( "frame", {{"frame", ++frames_read}, {"nframes", nframes}} );
 
         // De-interlace each subsequent frame
         //
@@ -5510,6 +5543,9 @@ if ( this->modemap[mode].subtract_reset ) {
     if (file_short_unp)  file_short_unp->complete();
     if (file_ulong_unp)  file_ulong_unp->complete();
     if (file_ushort_unp) file_ushort_unp->complete();
+
+    this->camera.status.set( "lastfile", {{"file", this->camera_info.fits_name},
+                                          {"status", ( error==NO_ERROR ? "COMPLETE" : "ERROR" )}} );
 
     // remember the cubeamps setting used for the last completed exposure
     // TODO revisit once region-of-interest is implemented
@@ -7097,6 +7133,7 @@ if ( this->modemap[mode].subtract_reset ) {
     message.str(""); message << "EXPTIME=" << this->camera_info.exposure_time.value()
                              << " // exposure time in " << this->camera_info.exposure_time.unit();
     this->systemkeys.addkey( message.str() );
+    this->publish_exptime();
 
     // prepare the return value
     //
@@ -7156,6 +7193,34 @@ if ( this->modemap[mode].subtract_reset ) {
     return NO_ERROR;
   }
   /***** Archon::Interface::effective_exptime *********************************/
+
+
+  /***** Archon::Interface::publish_exptime ***********************************/
+  /**
+   * @brief      publish the exposure time that applies to the current mode
+   * @details    In modes whose exposure is a number of rows this is the
+   *             effective exposure time, computed from the row delta read from
+   *             Archon, to 1 usec, or null if it cannot be computed. Otherwise
+   *             it is the commanded exposure time. Either is in the unit of the
+   *             exptime command.
+   *
+   */
+  void Interface::publish_exptime() {
+    std::string unit = this->camera_info.exposure_time.unit();
+
+    if ( this->modeselected && this->modemap[this->camera_info.current_observing_mode].exposure_time_effective ) {
+      nlohmann::json exptime;  // null unless computed
+      long rowdelta;
+      if ( this->linetime_us > 0 && this->read_rowdelta( rowdelta ) == NO_ERROR ) {
+        exptime = std::round( this->effective_exptime_us( rowdelta ) ) / ( unit=="s" ? 1.0e6 : 1.0e3 );
+      }
+      this->camera.status.set( "exptime", {{"exptime", exptime}, {"unit", unit}} );
+    }
+    else {
+      this->camera.status.set( "exptime", {{"exptime", this->camera_info.exposure_time.value()}, {"unit", unit}} );
+    }
+  }
+  /***** Archon::Interface::publish_exptime ***********************************/
 
 
   /** Camera::Camera::shutter *************************************************/
@@ -7946,6 +8011,8 @@ if ( this->modemap[mode].subtract_reset ) {
         return ERROR;
       }
     }
+
+    this->publish_exptime();
 
     // prepare the return value
     //

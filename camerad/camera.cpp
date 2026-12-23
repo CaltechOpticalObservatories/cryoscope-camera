@@ -228,6 +228,7 @@ namespace Camera {
             } else {
                 // value is OK
                 this->image_num = num;
+                this->status.set("imnum", {{"imnum", this->image_num}});
                 num_out = num_in;
                 return NO_ERROR;
             }
