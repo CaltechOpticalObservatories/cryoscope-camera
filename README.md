@@ -14,6 +14,7 @@ If you encounter any problems or have questions about this project, please open 
 - **CMake** 3.12 or higher
 - **cfitsio** and **CCFits** libraries (expected in `/usr/local/lib`)
 - **gtest** (Google Test) library (needed to run unit tests)
+- **libmosquitto** and **nlohmann/json** (Ubuntu: `libmosquitto-dev`, `nlohmann-json3-dev`)
 
 ### Controller Compatibility
 
@@ -77,6 +78,37 @@ If you encounter any problems or have questions about this project, please open 
     ```bash
     $ ../bin/run_unit_tests
     ```
+
+## Status over MQTT
+
+camerad publishes its status to an MQTT broker when `MQTT_HOST` is set in its
+configuration file, along with `MQTT_PORT` (default 1883) and `MQTT_TOPIC`
+(default `Cryoscope/camerad`). Each item is a retained message on
+`MQTT_TOPIC/<item>`, a JSON object of its value(s) plus `Timestamp`, the unix
+time in msec when the value last changed. An item is published only when it
+changes, and a new subscriber receives the current value of every item from
+the broker.
+
+| item          | keys                                                 |
+|---------------|------------------------------------------------------|
+| `online`      | `online`, false when camerad stops or is lost        |
+| `power`       | `power`                                              |
+| `open`        | `open`, the connection to the Archon                 |
+| `mode`        | `mode`                                               |
+| `state`       | `state`: `idle`, `exposing`, `readout`               |
+| `frame`       | `frame`, `nframes`: frames read of those requested   |
+| `exptime`     | `exptime`, `unit`                                    |
+| `imnum`       | `imnum`                                              |
+| `lastfile`    | `file`, `status`: `COMPLETE` or `ERROR`              |
+| `compression` | `compression`                                        |
+
+To watch:
+
+    mosquitto_sub -h <broker> -v -t 'Cryoscope/camerad/#'
+
+Credentials, if the broker needs them, come from `CAMERAD_MQTT_USER` and
+`CAMERAD_MQTT_PASS`. Put them in `~/.config/cryoscope/camerad.env`, mode 600,
+never in git; `camerad.service` reads that file.
 
 ---
 

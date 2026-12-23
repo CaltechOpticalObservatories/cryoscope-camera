@@ -19,6 +19,7 @@ User=user
 Group=user
 UMask=0022
 EnvironmentFile=-/home/user/Software/camera-interface/watchdog_system/systemd/camerad.env
+EnvironmentFile=-/home/user/.config/cryoscope/camerad.env
 ExecStart=/home/user/Software/camera-interface/bin/camerad --foreground -f /home/user/Software/camera-interface/Config/cryoscope.cfg
 Restart=always
 RestartSec=2
