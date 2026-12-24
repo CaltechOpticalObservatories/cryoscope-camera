@@ -507,26 +507,23 @@ namespace Camera {
 
       // Make sure the directory exists, creating it if needed.
       // This creates only the date directory; image_dir has to exist.
+      // mkdir applies the process umask to the requested mode.
       //
-      std::error_code ec;
-      bool created = std::filesystem::create_directory( basedir.str(), ec );
-      if ( created && !ec ) {
-        std::filesystem::permissions( basedir.str(),
-                                      static_cast<std::filesystem::perms>( S_IRWXU | this->dirmode ), ec );
+      if ( mkdir( basedir.str().c_str(), (S_IRWXU | this->dirmode) ) == 0 ) {
+        message.str(""); message << "created directory " << basedir.str();
+        logwrite( function, message.str() );
       }
-      if ( ec ) {
-        message.str(""); message << "creating directory " << basedir.str() << ": " << ec.message();
+      else
+      if ( errno != EEXIST ) {
+        message.str(""); message << "creating directory " << basedir.str() << ": " << strerror(errno);
         this->log_error( function, message.str() );
         return ERROR;
       }
+      std::error_code ec;
       if ( !std::filesystem::is_directory( basedir.str(), ec ) ) {
         message.str(""); message << basedir.str() << " is not a directory";
         this->log_error( function, message.str() );
         return ERROR;
-      }
-      if ( created ) {
-        message.str(""); message << "created directory " << basedir.str();
-        logwrite( function, message.str() );
       }
 
       // Find the largest image number in this directory for this base name.
