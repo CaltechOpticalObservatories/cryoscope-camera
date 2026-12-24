@@ -95,6 +95,8 @@ std::string get_file_time(const std::string &tmzone_in);
 
 double get_clock_time();
 
+std::string get_latest_datedir( const std::string &basedir, bool shortform=false );
+
 long timeout(int wholesec = 0, const std::string &next = ""); /// wait until next integral second or minute
 
 double mjd_from(struct timespec &time_n); /// modified Julian date from input timespec struct

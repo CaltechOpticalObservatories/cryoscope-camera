@@ -510,129 +510,111 @@ namespace Camera {
       logwrite( "Camera::Camera::get_fitsname", "ERROR no longer in use" );
       return ERROR;
     }
-    long Camera::set_fitsname( Information &camera_info ) {
-        std::string function = "Camera::Camera::set_fitsname";
-        std::stringstream message;
-        std::stringstream fn, fitsname;
-
-        // image_dir is the requested base directory and now optionaly add on the date directory
-        //
-        std::stringstream basedir;
-        if (this->autodir_state) basedir << this->image_dir << "/" << get_system_date();
-        else basedir << this->image_dir;
-
-        // Make sure the directory exists
-        //
-        DIR *dirp; // pointer to the directory
-        if ((dirp = opendir(basedir.str().c_str())) == NULL) {
-            // If directory doesn't exist then try to create it.
-            // Note that this only creates the bottom-level directory, the added date part.
-            // The base directory has to exist.
-            //
-            if ((mkdir(basedir.str().c_str(), (S_IRWXU | this->dirmode))) == 0) {
-                message.str("");
-                message << "created directory " << basedir.str();
-                logwrite(function, message.str());
-            } else {
-                // error creating date subdirectory
-                message.str("");
-                message << "code " << errno << " creating directory " << basedir.str() << ": " << strerror(errno);
-                this->log_error(function, message.str());
-                // a common error might be that the base directory doesn't exist
-                //
-                if (errno == ENOENT) {
-                    message.str("");
-                    message << "requested base directory " << basedir.str() << " does not exist";
-                    this->log_error(function, message.str());
-                }
-                return ERROR;
-            }
-        } else {
-            closedir(dirp); // directory already existed so close it
-        }
-
-        // start building the filename with directory/basename_
-        // where "basedir" was just assembled above
-        //
-        fitsname.str("");
-        fitsname << basedir.str() << "/" << this->base_name << "_";
-
-        // add the detector name if one is given
-        //
-        if (!camera_info.det_name.empty()) {
-            fitsname << camera_info.det_name << "_";
-        }
-
-        // add the time or number suffix
-        //
-        if (this->fits_naming.compare("time") == 0) {
-            fitsname << this->fitstime;
-        } else if (this->fits_naming.compare("number") == 0) {
-            // width of image_num portion of the filename is at least 4 digits, and grows as needed
-            //
-            int width = (this->image_num < 10000
-                             ? 4
-                             : (this->image_num < 100000
-                                    ? 5
-                                    : (this->image_num < 1000000
-                                           ? 6
-                                           : (this->image_num < 10000000
-                                                  ? 7
-                                                  : (this->image_num < 100000000
-                                                         ? 8
-                                                         : (this->image_num < 1000000000 ? 9 : 10))))));
-            fitsname << std::setfill('0') << std::setw(width) << this->image_num;
-        }
-
-        // set the extension based on compression type
-        //
-        std::string extension;
-        if ( camera_info.fits_compression_code == 0 ) {
-          extension = ".fits";
-        }
-        else
-        if ( camera_info.fits_compression_code == RICE_1 ) {
-          extension = ".fits.fz";
-        }
-        else
-        if ( camera_info.fits_compression_code == GZIP_1 ) {
-          extension = ".fits.gz";
-        }
-        else
-        if ( camera_info.fits_compression_code == PLIO_1 ) {
-          extension = ".fits.pz";
-        }
-        else {
-          message.str(""); message << "ERROR unknown compression type "
-                                   << camera_info.fits_compression_code;
-          logwrite( function, message.str() );
-          return ERROR;
-        }
-
-        // Check if file exists and include a -# to set apart duplicates.
-        //
-        struct stat st;
-        int dupnumber = 1;
-        fn.str("");
-        fn << fitsname.str();
-        fn << extension;
-        while (stat(fn.str().c_str(), &st) == 0) {
-            fn.str("");
-            fn << fitsname.str();
-            fn << "-" << dupnumber << extension;
-            dupnumber++; // keep incrementing until we have a unique filename
-        }
-
-#ifdef LOGLEVEL_DEBUG
-    message.str(""); message << "[DEBUG] will write to file: " << fn.str();
-    logwrite(function, message.str());
-#endif
-
-        camera_info.fits_name = fn.str();
-        return NO_ERROR;
-    }
-
     /** Camera::Camera:get_fitsname *********************************************/
+
+
+    /***** Camera::Camera::set_fitsname ***************************************/
+    /**
+     * @brief    assemble the FITS filename
+     * @details  this is the only function used by cryoscope-camerad
+     * @param    camera_info object reference
+     * @return   ERROR or NO_ERROR
+     *
+     */
+    long Camera::set_fitsname( Information &camera_info ) {
+      std::string function("Camera::Camera::set_fitsname");
+      std::ostringstream message;
+      std::ostringstream fitsname;
+
+      // set the extension based on compression type
+      //
+      std::string extension;
+      if ( camera_info.fits_compression_code == 0 ) {
+        extension = ".fits";
+      }
+      else
+      if ( camera_info.fits_compression_code == RICE_1 ) {
+        extension = ".fits.fz";
+      }
+      else
+      if ( camera_info.fits_compression_code == GZIP_1 ) {
+        extension = ".fits.gz";
+      }
+      else
+      if ( camera_info.fits_compression_code == PLIO_1 ) {
+        extension = ".fits.pz";
+      }
+      else {
+        message << "ERROR unknown compression type "
+                << camera_info.fits_compression_code;
+        logwrite( function, message.str() );
+        return ERROR;
+      }
+
+      // image_dir is the requested base directory and now optionaly add on the date directory
+      //
+      std::ostringstream basedir;
+      if (this->autodir_state) basedir << this->image_dir << "/" << get_system_date();
+      else basedir << this->image_dir;
+
+      // *** add the time or number suffix ***
+
+      // time-based, this is all that's needed
+      //
+      if (this->fits_naming.compare("time")==0) {
+        fitsname << this->fitstime << extension;
+      }
+      else
+      // number-based
+      //
+      if (this->fits_naming.compare("number")==0) {
+        std::string expected_base = this->base_name+"_"+get_latest_datedir(this->image_dir,true);
+
+        // find largest imnum in this directory for this imname
+        //
+        int maxnum=0;
+        for ( const auto &entry : std::filesystem::directory_iterator(basedir.str()) ) {
+          std::string fn = entry.path().filename().string();
+          if ( expected_base == fn.substr(0, expected_base.length()) && fn.find(".fits")!=std::string::npos ) {
+            std::string numstr = fn.substr(expected_base.length()+1, fn.find(".fits"));
+            try {
+              int num=std::stoi(numstr);
+              maxnum = std::max(maxnum,num);
+            }
+            catch( const std::exception &) {}
+          }
+        }
+
+        this->image_num = maxnum+1;
+
+        message.str(""); message << "IMNUM:" << this->image_num;
+        this->async.enqueue( message.str() );
+
+        // width of image_num portion of the filename is at least 4 digits, and grows as needed
+        //
+        int width = ( this->image_num < 10000 ? 4 : 5 );
+        fitsname.str("");
+        fitsname << basedir.str() << "/" << this->base_name << "_" << get_latest_datedir(this->image_dir, true) << "_"
+                 << std::setfill('0') << std::setw(width) << this->image_num << ".fits";
+
+        // increment until a unique file is found so that it never overwrites
+        struct stat st;
+        while ( (stat(fitsname.str().c_str(), &st) == 0) && this->image_num < 100000 ) {
+          width = ( ++this->image_num < 10000 ? 4 : 5 );
+          fitsname.str("");
+          fitsname << basedir.str() << "/" << this->base_name << "_" << get_latest_datedir(this->image_dir, true) << "_"
+                   << std::setfill('0') << std::setw(width) << this->image_num << ".fits";
+        }
+      }
+
+      message.str(""); message << "IMNAME:" << fitsname.str();
+      this->async.enqueue( message.str() );
+
+      camera_info.fits_name = fitsname.str();
+
+      return NO_ERROR;
+    }
+    /***** Camera::Camera::set_fitsname ***************************************/
 
 
     /** Camera::Camera::datacube ************************************************/
