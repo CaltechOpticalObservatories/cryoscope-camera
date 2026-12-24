@@ -185,59 +185,6 @@ namespace Camera {
     /** Camera::Camera::fitsnaming **********************************************/
 
 
-    /** Camera::Camera::imnum ***************************************************/
-    /**
-     * @fn     imnum
-     * @brief  set or get the image_num member
-     * @param  std::string num_in
-     * @param  std::string& num_out
-     * @return ERROR or NO_ERROR
-     *
-     */
-    long Camera::imnum(std::string num_in, std::string &num_out) {
-        std::string function = "Camera::Camera::imnum";
-        std::stringstream message;
-
-        // If no string is passed then this is a request; return the current value.
-        //
-        if (num_in.empty()) {
-            message.str("");
-            message << "image number: " << this->image_num;
-            logwrite(function, message.str());
-            num_out = std::to_string(this->image_num);
-            return NO_ERROR;
-        } else {
-            // Otherwise check the incoming value
-            int num;
-            try {
-                num = std::stoi(num_in);
-            } catch (std::invalid_argument &) {
-                this->log_error(function, "invalid number: unable to convert to integer");
-                return ERROR;
-            }
-            catch (std::out_of_range &) {
-                this->log_error(function, "imnum out of integer range");
-                return ERROR;
-            }
-            if (num < 0) {
-                // can't be negative
-                message.str("");
-                message << "requested image number " << num << " must be >= 0";
-                this->log_error(function, message.str());
-                return ERROR;
-            } else {
-                // value is OK
-                this->image_num = num;
-                this->status.set("imnum", {{"imnum", this->image_num}});
-                num_out = num_in;
-                return NO_ERROR;
-            }
-        }
-    }
-
-    /** Camera::Camera::imnum ***************************************************/
-
-
     /** Camera::Camera::basename ************************************************/
     /**
      * @fn     basename
@@ -404,7 +351,7 @@ namespace Camera {
      *
      * The base directory for images is this->image_dir. It is set (or read) here. It
      * is not created; it must already exist. The date subdirectory is added later, in
-     * the get_fitsname() function.
+     * the set_fitsname() function.
      *
      */
     long Camera::autodir(std::string state_in, std::string &state_out) {
@@ -551,32 +498,52 @@ namespace Camera {
         return ERROR;
       }
 
-      // image_dir is the requested base directory and now optionaly add on the date directory
+      // image_dir is the requested base directory and now optionaly add on the
+      // date directory, the UTC date of the exposure start taken from fitstime
       //
       std::ostringstream basedir;
-      if (this->autodir_state) basedir << this->image_dir << "/" << get_system_date();
+      if (this->autodir_state) basedir << this->image_dir << "/" << this->fitstime.substr(0,8);
       else basedir << this->image_dir;
 
-      // *** add the time or number suffix ***
-
-      // time-based, this is all that's needed
+      // Make sure the directory exists, creating it if needed.
+      // This creates only the date directory; image_dir has to exist.
       //
-      if (this->fits_naming.compare("time")==0) {
-        fitsname << this->fitstime << extension;
+      std::error_code ec;
+      bool created = std::filesystem::create_directory( basedir.str(), ec );
+      if ( created && !ec ) {
+        std::filesystem::permissions( basedir.str(),
+                                      static_cast<std::filesystem::perms>( S_IRWXU | this->dirmode ), ec );
       }
-      else
-      // number-based
-      //
-      if (this->fits_naming.compare("number")==0) {
-        std::string expected_base = this->base_name+"_"+get_latest_datedir(this->image_dir,true);
+      if ( ec ) {
+        message.str(""); message << "creating directory " << basedir.str() << ": " << ec.message();
+        this->log_error( function, message.str() );
+        return ERROR;
+      }
+      if ( !std::filesystem::is_directory( basedir.str(), ec ) ) {
+        message.str(""); message << basedir.str() << " is not a directory";
+        this->log_error( function, message.str() );
+        return ERROR;
+      }
+      if ( created ) {
+        message.str(""); message << "created directory " << basedir.str();
+        logwrite( function, message.str() );
+      }
 
-        // find largest imnum in this directory for this imname
-        //
-        int maxnum=0;
+      // Find the largest image number in this directory for this base name.
+      // The number is common to both naming types, basename_nnnn and
+      // basename_YYYYMMDDHHMMSS_nnnn, so skip the time field when present.
+      //
+      std::string expected_base = this->base_name+"_";
+      int maxnum=0;
+      try {
         for ( const auto &entry : std::filesystem::directory_iterator(basedir.str()) ) {
           std::string fn = entry.path().filename().string();
-          if ( expected_base == fn.substr(0, expected_base.length()) && fn.find(".fits")!=std::string::npos ) {
-            std::string numstr = fn.substr(expected_base.length()+1, fn.find(".fits"));
+          if ( fn.compare(0, expected_base.length(), expected_base)==0 && fn.find(".fits")!=std::string::npos ) {
+            std::string numstr = fn.substr(expected_base.length());
+            if ( numstr.length() > 15 && numstr[14] == '_' &&
+                 std::all_of(numstr.begin(), numstr.begin()+14, ::isdigit) ) {
+              numstr.erase(0, 15);
+            }
             try {
               int num=std::stoi(numstr);
               maxnum = std::max(maxnum,num);
@@ -584,27 +551,36 @@ namespace Camera {
             catch( const std::exception &) {}
           }
         }
+      }
+      catch ( const std::filesystem::filesystem_error &e ) {
+        message.str(""); message << "reading directory " << basedir.str() << ": " << e.what();
+        this->log_error( function, message.str() );
+        return ERROR;
+      }
 
-        this->image_num = maxnum+1;
+      this->image_num = maxnum+1;
 
-        message.str(""); message << "IMNUM:" << this->image_num;
-        this->async.enqueue( message.str() );
+      message.str(""); message << "IMNUM:" << this->image_num;
+      this->async.enqueue( message.str() );
 
-        // width of image_num portion of the filename is at least 4 digits, and grows as needed
-        //
-        int width = ( this->image_num < 10000 ? 4 : 5 );
+      // start building the filename with directory/basename_ and
+      // add the time when time-based, then the image number, which
+      // is at least 4 digits and grows as needed
+      //
+      std::ostringstream stem;
+      stem << basedir.str() << "/" << this->base_name << "_";
+      if (this->fits_naming.compare("time")==0) stem << this->fitstime << "_";
+      stem << std::setfill('0') << std::setw(4) << this->image_num;
+
+      // Check if file exists and include a -# to set apart duplicates.
+      //
+      struct stat st;
+      int dupnumber = 1;
+      fitsname << stem.str() << extension;
+      while (stat(fitsname.str().c_str(), &st) == 0) {
         fitsname.str("");
-        fitsname << basedir.str() << "/" << this->base_name << "_" << get_latest_datedir(this->image_dir, true) << "_"
-                 << std::setfill('0') << std::setw(width) << this->image_num << ".fits";
-
-        // increment until a unique file is found so that it never overwrites
-        struct stat st;
-        while ( (stat(fitsname.str().c_str(), &st) == 0) && this->image_num < 100000 ) {
-          width = ( ++this->image_num < 10000 ? 4 : 5 );
-          fitsname.str("");
-          fitsname << basedir.str() << "/" << this->base_name << "_" << get_latest_datedir(this->image_dir, true) << "_"
-                   << std::setfill('0') << std::setw(width) << this->image_num << ".fits";
-        }
+        fitsname << stem.str() << "-" << dupnumber << extension;
+        dupnumber++; // keep incrementing until we have a unique filename
       }
 
       message.str(""); message << "IMNAME:" << fitsname.str();

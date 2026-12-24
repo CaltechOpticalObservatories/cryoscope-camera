@@ -97,10 +97,9 @@ namespace Camera {
         long autodir(std::string state_in, std::string &state_out);
         long basename(std::string name_in);
         long basename(std::string name_in, std::string &name_out);
-        long imnum(std::string num_in, std::string &num_out);
         long writekeys(std::string writekeys_in, std::string &writekeys_out);
         long fitsnaming(std::string naming_in, std::string &naming_out);
-        void increment_imnum() { if (this->fits_naming == "number") this->image_num++; this->status.set("imnum", {{"imnum", this->image_num}}); };
+        void increment_imnum() { this->image_num++; this->status.set("imnum", {{"imnum", this->image_num}}); };
         void set_fitstime(std::string time_in);
         long get_fitsname(std::string &name_out);
         long get_fitsname(std::string controllerid, std::string &name_out);

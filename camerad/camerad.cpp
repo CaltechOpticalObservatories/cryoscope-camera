@@ -284,15 +284,13 @@ int main(int argc, char **argv) {
     // Give every status item its starting value, so that all of them are
     // published when the MQTT client connects
     //
-    std::string imnum;
-    server.camera.imnum("", imnum);
     server.camera.status.set("power", {{"power", server.camera.power_status_name()}});
     server.camera.status.set("open", {{"open", server.archon.isconnected()}});
     server.camera.status.set("mode", {{"mode", ""}});
     server.camera.status.set("state", {{"state", "idle"}});
     server.camera.status.set("exptime", {{"exptime", server.camera_info.exposure_time.value()},
                                          {"unit", server.camera_info.exposure_time.unit()}});
-    server.camera.status.set("imnum", {{"imnum", std::stoi(imnum)}});
+    server.camera.status.set("imnum", {{"imnum", 0}});
     server.camera.status.set("compression", {{"compression", server.camera_info.fits_compression_type}});
 
     // Start publishing status to MQTT. This is not needed to operate the
@@ -598,8 +596,6 @@ void doit(Network::TcpSocket sock) {
             else ret = server.load_firmware(args, retstring);
         } else if (cmd == "basename") {
             ret = server.camera.basename(args, retstring);
-        } else if (cmd == "imnum") {
-            ret = server.camera.imnum(args, retstring);
         } else if (cmd == "imdir") {
             ret = server.camera.imdir(args, retstring);
         } else if (cmd == "autodir") {
