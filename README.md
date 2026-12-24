@@ -154,8 +154,24 @@ or put `-u <user>` and `-P <pass>` on separate lines in `~/.config/mosquitto_sub
 (mode 600), which `mosquitto_sub` reads for default options.
 
 Credentials, if the broker needs them, come from `CAMERAD_MQTT_USER` and
-`CAMERAD_MQTT_PASS`. Put them in `~/.config/cryoscope/camerad.env`, mode 600,
-never in git; `camerad.service` reads that file.
+`CAMERAD_MQTT_PASS` in camerad's environment, read once at startup. Put them
+in `~/.config/cryoscope/camerad.env`, mode 600, never in git:
+
+    CAMERAD_MQTT_USER=<user>
+    CAMERAD_MQTT_PASS=<pass>
+
+`camerad.service` reads that file, but systemd runs the installed copy in
+`/etc/systemd/system`, not the one in the repo. After pulling a change to
+`watchdog_system/systemd/camerad.service`, from the deploy tree:
+
+    sudo install -m 0644 watchdog_system/systemd/camerad.service /etc/systemd/system/camerad.service
+    sudo systemctl daemon-reload
+    camera restart
+
+`systemctl cat camerad` shows the unit systemd is running. A camerad started
+from a shell instead needs the variables exported there first:
+
+    set -a; . ~/.config/cryoscope/camerad.env; set +a
 
 ---
 
