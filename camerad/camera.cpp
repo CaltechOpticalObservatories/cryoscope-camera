@@ -864,6 +864,7 @@ namespace Camera {
         std::swap( det_id, other.det_id );
         std::swap( amp_id, other.amp_id );
         std::swap( framenum, other.framenum );
+        std::swap( framegap, other.framegap );
         std::swap( serial_prescan, other.serial_prescan );
         std::swap( serial_overscan, other.serial_overscan );
         std::swap( parallel_overscan, other.parallel_overscan );

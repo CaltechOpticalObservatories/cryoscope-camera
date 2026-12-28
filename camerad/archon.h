@@ -701,6 +701,10 @@ for (int i=0; i<5; i++) {
 
         long wait_for_readout();
 
+        long stop_sequence();  //!< load Expose=0 and wait until the sequence in progress has stopped
+
+        long handle_missed_frames( const std::string &mode, int &nseq );  //!< stop or continue after lost frames
+
         long hwait_for_readout();
 
         long get_parameter(std::string parameter, std::string &retstring);
@@ -774,6 +778,7 @@ for (int i=0; i<5; i++) {
          */
         struct frame_data_t {
             int index; // index of newest buffer data
+            int readbuf; // index of the buffer to read, chosen by wait_for_readout
             int frame; // frame of newest buffer data
             int next_index; // index of next buffer
             std::string timer; // current hex 64 bit internal timer
@@ -812,6 +817,33 @@ for (int i=0; i<5; i++) {
          *  @details  the last (I.E. previous) frame number acquired
          */
         int lastframe;
+
+        /** @var      int missed
+         *  @details  frames lost in this exposure: overwritten in the Archon before they could be read
+         */
+        int missed;
+
+        /** @var      int skipped
+         *  @details  frames passed over by the last wait_for_readout because they were overwritten
+         */
+        int skipped;
+
+        /** @var      bool status_in_hand
+         *  @details  frame holds a FRAME reply, read while verifying the last frame read,
+         *            that wait_for_readout uses as its first poll
+         */
+        bool status_in_hand;
+
+        /** @var      bool frame_lost
+         *  @details  the frame just read was overwritten before its buffer was locked, so its data are not that frame
+         */
+        bool frame_lost;
+
+        /** @var      double found_time
+         *  @details  system time in seconds when wait_for_readout selected the frame to read,
+         *            for the check in read_frame that the buffer was locked in time
+         */
+        double found_time;
 
         /**
          * rawinfo_t is a struct which contains variables specific to raw data functions
@@ -865,6 +897,7 @@ for (int i=0; i<5; i++) {
             int frames_per_buffer;              //!< derived from PIXELCOUNT in set_camera_mode
             bool subtract_reset;                //!< CDS: 2nd frame is a reset to subtract; set by a CALL action
             bool exposure_time_effective;       //!< exposure is row delta x line time, not exptime; set by a CALL action
+            bool is_stoppable;                  //!< loading Expose 0 ends the sequence after the frame in progress; set by a CALL action
             std::vector<std::string> callbacks; //!< CALL: function keys, run on mode select
         } modeinfo_t;
 

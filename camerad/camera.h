@@ -328,6 +328,7 @@ namespace Camera {
     int det_id;            //!< ID value of detector
     int amp_id;            //!< ID value of amplifier
     int framenum;          //!< Archon buffer frame number
+    int framegap;          //!< frames lost immediately before this frame, 0 when none
 
     int serial_prescan;                 //!< Serial prescan number
     int serial_overscan;                //!< Serial overscan number 
@@ -431,7 +432,9 @@ namespace Camera {
       // Default Information class constructor and initializer list
       //
       Information()
-        : fits_compression_code(0),
+        : framenum(0),
+          framegap(0),
+          fits_compression_code(0),
           fits_compression_type("none"),
           naxes(2),
           default_observing_mode("DEFAULT"),
@@ -471,6 +474,7 @@ namespace Camera {
         : det_id(other.det_id),
           amp_id(other.amp_id),
           framenum(other.framenum),
+          framegap(other.framegap),
           serial_prescan(other.serial_prescan),
           serial_overscan(other.serial_overscan),
           parallel_overscan(other.parallel_overscan),
@@ -549,6 +553,7 @@ namespace Camera {
           det_id = other.det_id;
           amp_id = other.amp_id;
           framenum = other.framenum;
+          framegap = other.framegap;
           serial_prescan = other.serial_prescan;
           serial_overscan = other.serial_overscan;
           parallel_overscan = other.parallel_overscan;
@@ -686,8 +691,8 @@ namespace Camera {
           this->image_memory = this->detector_pixels[0]
                                * this->detector_pixels[1] * this->bytes_per_pixel; // Bytes per detector
 
-          message << this->naxes[0] << " x " << this->naxes[1] << " pixels";
-          logwrite( function, message.str() );
+//        message << this->naxes[0] << " x " << this->naxes[1] << " pixels";
+//        logwrite( function, message.str() );
 
 #ifdef LOGLEVEL_DEBUG
           message.str("");
