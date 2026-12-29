@@ -35,6 +35,7 @@ namespace Fitsd {
 
     constexpr long QUERY_TIMEOUT_MS = 2000;    /// per-query budget for InfluxDB in msec
     constexpr int  MQTT_KEEPALIVE   = 60;      /// MQTT keepalive in sec
+    constexpr int  MQTT_STOP_SEC    = 2;       /// sec to wait for the MQTT client to stop at shutdown
 
 
     /***** Fitsd::Keyword *****************************************************/
@@ -109,7 +110,7 @@ namespace Fitsd {
         long configure();                  /// apply the configuration file
         long connect_mqtt();               /// start the MQTT client, if there are MQTT keywords
         void run();                        /// main loop, returns when is_running is cleared
-        void shutdown();                   /// stop MQTT and remove the telemkeys file
+        long shutdown();                   /// stop MQTT and remove the telemkeys file
 
       private:
         std::string influx_url;            //!< InfluxDB base URL

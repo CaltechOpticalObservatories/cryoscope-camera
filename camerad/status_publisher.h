@@ -23,6 +23,7 @@ namespace Camera {
 
     constexpr int MQTT_KEEPALIVE = 60;   /// MQTT keepalive in sec
     constexpr int MQTT_RETRY_SEC = 5;    /// sec between retries of a first connection that failed
+    constexpr int MQTT_STOP_SEC  = 2;    /// sec to wait for the MQTT client to stop at shutdown
 
     /***** Camera::StatusPublisher ********************************************/
     /**
@@ -40,7 +41,7 @@ namespace Camera {
 
         long connect();                    /// start the MQTT client, if there is a host
         void set(const std::string &item, const nlohmann::json &value);  /// publish an item if its value changed
-        void shutdown();                   /// publish online false and stop the MQTT client
+        long shutdown();                   /// publish online false and stop the MQTT client
 
       private:
         struct Item {

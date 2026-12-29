@@ -10,6 +10,7 @@
  */
 
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 #include <thread>
 
@@ -163,10 +164,14 @@ int main(int argc, char **argv) {
     server.run();
 
     logwrite(function, "received termination signal");
-    server.shutdown();
+    long error = server.shutdown();
     curl_global_cleanup();
     logwrite(function, "exiting");
 
+    // an abandoned MQTT client can still call back into server, so exit
+    // without running the destructors that returning from main() runs
+    //
+    if (error != NO_ERROR) std::quick_exit(0);
     return 0;
 }
 /** main *********************************************************************/

@@ -76,12 +76,17 @@ namespace Camera {
          * @brief  handles ctrl-C and exits
          * @return nothing
          *
+         * If the MQTT client was abandoned, its thread can still call back
+         * into this object, so exit with std::quick_exit(), which doesn't run
+         * the destructors that exit() runs.
+         *
          */
         void exit_cleanly(void) {
             std::string function = "Camera::Server::exit_cleanly";
             this->disconnect_controller();
-            this->camera.status.shutdown();
+            long error = this->camera.status.shutdown();
             logwrite(function, "server exiting");
+            if (error != NO_ERROR) std::quick_exit(EXIT_SUCCESS);
             exit(EXIT_SUCCESS);
         }
 

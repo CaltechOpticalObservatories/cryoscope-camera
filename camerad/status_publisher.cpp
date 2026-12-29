@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <sstream>
 #include <thread>
 
@@ -260,14 +261,23 @@ namespace Camera {
     /***** Camera::StatusPublisher::shutdown **********************************/
     /**
      * @brief      publish online false and stop the MQTT client
+     * @return     ERROR if the client was abandoned, otherwise NO_ERROR
+     *
+     * Stopping the client waits for libmosquitto's thread, which can take
+     * minutes, or forever with some libmosquitto versions, while it is
+     * reconnecting to a broker that can't be reached. The stop runs on its own
+     * thread and is abandoned after MQTT_STOP_SEC so that the broker can never
+     * keep camerad from exiting. An abandoned client's thread can still call
+     * back into this object, so the caller must then exit without running
+     * destructors.
      *
      */
-    void StatusPublisher::shutdown() {
+    long StatusPublisher::shutdown() {
         std::string function = "Camera::StatusPublisher::shutdown";
 
         const std::lock_guard<std::mutex> lock(this->mosq_mutex);
 
-        if (this->mosq == nullptr) return;
+        if (this->mosq == nullptr) return NO_ERROR;
 
         {
         const std::lock_guard<std::mutex> items_lock(this->items_mutex);
@@ -282,12 +292,24 @@ namespace Camera {
         // items_mutex must be released first: the MQTT thread can be waiting
         // for it in a callback, and mosquitto_loop_stop() waits for that thread
         //
-        mosquitto_disconnect(this->mosq);
-        mosquitto_loop_stop(this->mosq, false);
-        mosquitto_destroy(this->mosq);
+        struct mosquitto* client = this->mosq;
         this->mosq = nullptr;
-        mosquitto_lib_cleanup();
+        std::promise<void> stopped;
+        std::future<void> is_stopped = stopped.get_future();
+        std::thread([client, stopped = std::move(stopped)]() mutable {
+            mosquitto_disconnect(client);
+            mosquitto_loop_stop(client, false);
+            mosquitto_destroy(client);
+            mosquitto_lib_cleanup();
+            stopped.set_value();
+        }).detach();
+
+        if (is_stopped.wait_for(std::chrono::seconds(MQTT_STOP_SEC)) == std::future_status::timeout) {
+            logwrite(function, "NOTICE: MQTT client did not stop within " + std::to_string(MQTT_STOP_SEC) + " s, abandoned");
+            return ERROR;
+        }
         logwrite(function, "disconnected from MQTT broker");
+        return NO_ERROR;
     }
     /***** Camera::StatusPublisher::shutdown **********************************/
 

@@ -24,10 +24,12 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iomanip>
 #include <map>
 #include <regex>
 #include <sstream>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -922,25 +924,47 @@ namespace Fitsd {
     /***** Fitsd::Server::shutdown ********************************************/
     /**
      * @brief      stop MQTT and remove the telemkeys file
+     * @return     ERROR if the MQTT client was abandoned, otherwise NO_ERROR
      *
      * Removing the file keeps camerad from reading telemetry that is no longer
      * kept current. Under systemd, RuntimeDirectory= also removes it whenever
      * the service stops, including after a crash.
      *
+     * Stopping the MQTT client waits for libmosquitto's thread, which can take
+     * minutes, or forever with some libmosquitto versions, while it is
+     * reconnecting to a broker that can't be reached. The stop runs on its own
+     * thread and is abandoned after MQTT_STOP_SEC so that the broker can never
+     * keep fitsd from exiting or from removing the file. An abandoned client's
+     * thread can still call back into this object, so the caller must then
+     * exit without running destructors.
+     *
      */
-    void Server::shutdown() {
+    long Server::shutdown() {
         std::string function = "Fitsd::Server::shutdown";
+        long error = NO_ERROR;
 
         if (this->mosq != nullptr) {
-            mosquitto_disconnect(this->mosq);
-            mosquitto_loop_stop(this->mosq, false);
-            mosquitto_destroy(this->mosq);
+            struct mosquitto* client = this->mosq;
             this->mosq = nullptr;
-            mosquitto_lib_cleanup();
+            std::promise<void> stopped;
+            std::future<void> is_stopped = stopped.get_future();
+            std::thread([client, stopped = std::move(stopped)]() mutable {
+                mosquitto_disconnect(client);
+                mosquitto_loop_stop(client, false);
+                mosquitto_destroy(client);
+                mosquitto_lib_cleanup();
+                stopped.set_value();
+            }).detach();
+
+            if (is_stopped.wait_for(std::chrono::seconds(MQTT_STOP_SEC)) == std::future_status::timeout) {
+                logwrite(function, "NOTICE: MQTT client did not stop within " + std::to_string(MQTT_STOP_SEC) + " s, abandoned");
+                error = ERROR;
+            }
         }
 
         std::error_code ec;
         if (std::filesystem::remove(this->telemkeys_file, ec)) logwrite(function, "removed " + this->telemkeys_file);
+        return error;
     }
     /***** Fitsd::Server::shutdown ********************************************/
 
