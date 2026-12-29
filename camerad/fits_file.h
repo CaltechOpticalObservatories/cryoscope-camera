@@ -192,6 +192,12 @@ private:
   /** \var bool last_image
    \details Flag that the last image has been delivered to the FITS cube */
   bool last_image;
+
+  /** \var std::string seqstat
+   \details How the sequence written to this cube ended, written as SEQSTAT
+            when the cube is closed. It stays ERROR unless the writer sets it,
+            so a sequence that ends without saying how is flagged. */
+  std::string seqstat;
   
   /** \var long total_frames
    \details Number of frames written for all data cubes processed */
@@ -245,6 +251,7 @@ private:
     std::swap(first.cube_thread_running, second.cube_thread_running);
     std::swap(first.cube_size, second.cube_size);
     std::swap(first.last_image, second.last_image);
+    std::swap(first.seqstat, second.seqstat);
     std::swap(first.total_frames, second.total_frames);
     std::swap(first.max_size, second.max_size);
     std::swap(first.max_cube_frames, second.max_cube_frames);
@@ -296,6 +303,7 @@ private:
     this->cube_thread_running = false;
     this->cube_size = 0;
     this->last_image = false;
+    this->seqstat = "ERROR";
     this->total_frames = 0;
     this->max_size = MAX_IMAGE_DATA_SIZE;
     this->max_cube_frames = 10000;
@@ -501,6 +509,12 @@ private:
     // taking cube data
     this->pFits->pHDU().addKey("NFRAMES", this->num_frames,
                                "number of frames in FITS file");
+    std::string stat;
+    {
+      boost::lock_guard<boost::timed_mutex> lock(this->cache_mutex);
+      stat = this->seqstat;
+    }
+    this->pFits->pHDU().addKey("SEQSTAT", stat, "COMPLETE|STOPPED|SHORT|TIMEOUT|ERROR");
     this->pFits->pHDU().addKey("DATE", get_timestamp(), "FITS file write date");
 
     // Write the checksum
@@ -899,8 +913,6 @@ private:
                                  "Pixel scale, in arcsec per pixel");
       this->pFits->pHDU().addKey("FILENAME", filename, "File name");
       this->pFits->pHDU().addKey("ORIGNAME", filename, "Original file name");
-      this->pFits->pHDU().addKey("FRAMENUM", camera_info.framenum,
-                                 "Detector frame number");
 
       // Only for files where reference subtraction is a meaningful distinction
       //
@@ -943,6 +955,8 @@ private:
       // Write the Archon time stamp of the frame in this extension, and its
       // system time, both at the start of its readout.
       this->imageExt->addKey("ARCH_TS", static_cast<long>(camera_info.frame_timestamp), "[10 ns] Archon time stamp at start of readout");
+      this->imageExt->addKey("FRAMENUM", camera_info.framenum, "Archon frame number");
+      this->imageExt->addKey("FRAMEGAP", camera_info.framegap, "frames lost immediately before this frame");
       this->imageExt->addKey("DATE-BEG", camera_info.frame_time, "Start of frame readout");
 
       // The true integration time is set only for CDS frames.
@@ -1258,6 +1272,20 @@ public:
   /**************** FITS_file::write_image ****************/
   
   
+  /**************** FITS_file::set_seqstat ****************/
+  /**
+   Sets how the sequence written to this cube ended, one of COMPLETE, STOPPED,
+   SHORT, TIMEOUT or ERROR, written as SEQSTAT when the cube is closed. Call
+   before complete(), or before the object is destroyed.
+   */
+  void set_seqstat(const std::string &seqstat_in)
+  {
+    boost::lock_guard<boost::timed_mutex> lock(this->cache_mutex);
+    this->seqstat = seqstat_in;
+  }
+  /**************** FITS_file::set_seqstat ****************/
+
+
   /**************** FITS_file::complete ****************/
   /**
    Completes a FITS data cube; this closes the file and shuts down processing

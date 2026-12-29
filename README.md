@@ -99,7 +99,7 @@ the broker.
 | `frame`       | `frame`, `nframes`: frames read of those requested   |
 | `exptime`     | `exptime`, `unit`                                    |
 | `imnum`       | `imnum`                                              |
-| `lastfile`    | `file`, `status`: `COMPLETE` or `ERROR`              |
+| `lastfile`    | `file`, `status`: how the sequence ended, see below  |
 | `compression` | `compression`                                        |
 
 Example payloads, as published:
@@ -126,6 +126,13 @@ Example payloads, as published:
   `{"exptime":12.346,"unit":"ms"}`, or `null` if it cannot be computed.
 - `compression` is one of `none`, `rice`, `gzip` or `plio`.
 - `file` is the full path, with the extension for the compression in use.
+- `status` is the same as the file's `SEQSTAT` header keyword: `COMPLETE`
+  (all frames read), `STOPPED` (a videorx or videorxr sequence stopped after
+  frames were lost), `SHORT` (an enhancedrx sequence that lost frames but
+  ran to its end), `TIMEOUT` (a frame never arrived) or `ERROR` (any other
+  failure). `lastfile` is published whenever `expose` ends once its file is
+  named, after the file is closed and before `state` becomes `idle`. Only
+  `COMPLETE` means `frame` reached `nframes`.
 - The Last Will, published by the broker when camerad is lost, is
   `{"online":false}` with no `Timestamp`.
 - Keys are in alphabetical order; don't rely on their order.

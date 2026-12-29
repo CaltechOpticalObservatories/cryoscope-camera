@@ -44,7 +44,13 @@ namespace Archon {
     this->firmwareloaded = false;
     this->msgref = 0;
     this->lastframe = 0;
+    this->missed = 0;
+    this->skipped = 0;
+    this->status_in_hand = false;
+    this->frame_lost = false;
+    this->found_time = 0;
     this->frame.index = 0;
+    this->frame.readbuf = 0;
     this->frame.next_index = 0;
     this->abort = false;
     this->taplines = 0;
@@ -1398,15 +1404,14 @@ namespace Archon {
     std::string function = "Archon::Interface::prepare_archon_buffer";
     std::stringstream message;
 
-    // If there is already a correctly-sized buffer allocated,
-    // then don't do anything except initialize that space to zero.
+    // If there is already a correctly-sized buffer allocated, then use it as is.
+    // It is not cleared: archon_buf_bytes is the whole number of blocks that
+    // FETCH reads, so every byte is overwritten before it is used.
     //
     if ( (this->archon_buf != nullptr)     &&
          (this->archon_buf_bytes != 0) &&
          (this->archon_buf_allocated == this->archon_buf_bytes) ) {
-      memset(this->archon_buf, 0, this->archon_buf_bytes);
-      message.str(""); message << "initialized " << this->archon_buf_bytes << " bytes of archon_buf memory";
-      logwrite(function, message.str());
+      return NO_ERROR;
 
     } else {
         // If memory needs to be re-allocated, delete the old buffer
@@ -2241,6 +2246,7 @@ namespace Archon {
             this->modemap[mode].frames_per_buffer       = 1;     // overridden from PIXELCOUNT in set_camera_mode
             this->modemap[mode].subtract_reset          = false; // safe default; a CALL action may set true
             this->modemap[mode].exposure_time_effective = false; // safe default; a CALL action may set true
+            this->modemap[mode].is_stoppable            = false; // safe default, run to the last frame; a CALL action may set true
             this->modemap[mode].callbacks.clear();
           }
 
@@ -2762,6 +2768,8 @@ namespace Archon {
       this->camera.log_error( function, "setting axes" );
       return (ERROR);
     }
+    message.str(""); message << this->camera_info.naxes[0] << " x " << this->camera_info.naxes[1] << " pixels";
+    logwrite( function, message.str() );
 
     // allocate archon_buf in blocks because the controller outputs data in units of blocks
     //
@@ -2844,6 +2852,7 @@ namespace Archon {
   long Interface::mode_init_rxrvideo( const std::string &mode ) {
     long error = NO_ERROR;
     this->modemap[mode].subtract_reset = true;   // 2nd frame is a reset to subtract
+    this->modemap[mode].is_stoppable   = true;   // loading Expose 0 ends the sequence after the frame in progress
     if (error==NO_ERROR && (error=this->inreg("10 1 16402"))) std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -2856,6 +2865,7 @@ namespace Archon {
   long Interface::mode_init_rx( const std::string &mode ) {
     long error = NO_ERROR;
     this->modemap[mode].subtract_reset = false;  // single frame, no reset to subtract
+    this->modemap[mode].is_stoppable   = true;   // loading Expose 0 ends the sequence after the frame in progress
     if (error==NO_ERROR && (error=this->inreg("10 1 16402"))) std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -2868,6 +2878,7 @@ namespace Archon {
     long error = NO_ERROR;
     this->modemap[mode].subtract_reset          = false;  // single frame, no reset to subtract
     this->modemap[mode].exposure_time_effective = true;   // exposure is row delta x line time, not exptime
+    this->modemap[mode].is_stoppable            = false;  // the ACF captures the frame count when the sequence starts, so it cannot be stopped
     if (error==NO_ERROR && (error=this->inreg("10 1 16402"))) std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 1")))     std::this_thread::sleep_for(std::chrono::seconds(1));
     if (error==NO_ERROR && (error=this->inreg("10 0 0")))     std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -3376,7 +3387,7 @@ namespace Archon {
     std::stringstream sscmd;
 
     sscmd.str("");
-    sscmd << "LOCK" << buffer;
+    sscmd << QUIET << "LOCK" << buffer;                           // not logged, sent for every frame read
     if ( this->archon_cmd(sscmd.str()) ) {
       message.str(""); message << "ERROR: sending Archon command to lock frame buffer " << buffer;
       logwrite( function, message.str() );
@@ -3580,7 +3591,7 @@ namespace Archon {
     std::string function = "Archon::Interface::fetch";
     std::stringstream message;
     uint32_t maxblocks = (uint32_t)(1.5E9 / this->activebufs / 1024 );
-    uint64_t maxoffset = this->frame.bufbase[this->frame.index];
+    uint64_t maxoffset = this->frame.bufbase[this->frame.readbuf];
     uint64_t maxaddr = maxoffset + maxblocks;
 
     if ( bufaddr > maxaddr ) {
@@ -3612,15 +3623,16 @@ namespace Archon {
 
     // disable sending fetch command in autofetch mode
     if (!this->is_autofetch) {
-      if (this->archon_cmd(scmd) == ERROR) {
-        logwrite( function, "ERROR: sending FETCH command. Aborting read." );
+      if (this->archon_cmd( std::string(QUIET) + scmd ) == ERROR) {     // not logged, sent for every frame read
+        message.str(""); message << "ERROR: sending " << scmd << " command. Aborting read.";
+        logwrite( function, message.str() );
         this->archon_cmd(UNLOCK);                                             // unlock all buffers
         return ERROR;
       }
     }
 
-    message.str(""); message << "reading " << (this->camera_info.frame_type==Camera::FRAME_RAW?"raw":"image") << " with " << scmd;
-    logwrite(function, message.str());
+//  message.str(""); message << "reading " << (this->camera_info.frame_type==Camera::FRAME_RAW?"raw":"image") << " with " << scmd;
+//  logwrite(function, message.str());
     return NO_ERROR;
   }
   /**************** Archon::Interface::fetch **********************************/
@@ -3645,6 +3657,8 @@ namespace Archon {
     std::string function = "Archon::Interface::read_frame";
     std::stringstream message;
     long error = NO_ERROR;
+
+    this->frame_lost = false;  // set by read_frame(frame_type) if the frame fails verification
 
     if ( ! this->modeselected ) {
       this->camera.log_error( function, "no mode selected" );
@@ -3741,6 +3755,9 @@ namespace Archon {
     std::stringstream message;
     int retval;
     int bufready;  // 1-indexed Archon buffer counter { 1 2 3 }
+    int readframe; // frame number the selected buffer held when it was selected
+    double period = 0;                    // frame period in sec, 0 if unknown
+    double prepared_time=0, locked_time=0; // system times for the stall check
     char check[5], header[5];
     char *ptr_image;
     int bytesread, totalbytesread, toread;
@@ -3756,11 +3773,12 @@ namespace Archon {
       logwrite( function, "ERROR: unable to allocate an image buffer" );
       return ERROR;
     }
+    prepared_time = get_clock_time();
 
     // Archon buffer number of the last frame read into memory is 1-indexed
     // so must add one to the frame index (which is 0-indexed).
     //
-    bufready = this->frame.index + 1;
+    bufready = this->frame.readbuf + 1;
 
     if (bufready < 1 || bufready > this->activebufs) {
       message.str(""); message << "invalid Archon buffer " << bufready << " requested. Expected {1:" << this->activebufs << "}";
@@ -3768,9 +3786,20 @@ namespace Archon {
       return ERROR;
     }
 
-    message.str(""); message << "will read " << (frame_type == Camera::FRAME_RAW ? "raw" : "image")
-                             << " data from Archon controller buffer " << bufready << " frame " << this->frame.frame;
-    logwrite(function, message.str());
+    readframe = this->frame.bufframen[ this->frame.readbuf ];
+
+    // The frame period, from the start times of this frame and the one before
+    // it, if that one is still in a buffer. Used for the stall check below.
+    //
+    for ( int bc=0; bc < Archon::nbufs; bc++ ) {
+      if ( this->frame.bufframen[bc] == readframe-1 ) {
+        period = ( this->frame.buftimestamp[ this->frame.readbuf ] - this->frame.buftimestamp[bc] ) / (1000.*MSEC_TO_TICK);
+      }
+    }
+
+//  message.str(""); message << "will read " << (frame_type == Camera::FRAME_RAW ? "raw" : "image")
+//                           << " data from Archon controller buffer " << bufready << " frame " << this->frame.frame;
+//  logwrite(function, message.str());
 
     // don't lock frame buffer in autofetch mode
     if (!this->is_autofetch) {
@@ -3780,6 +3809,7 @@ namespace Archon {
         logwrite( function, "ERROR locking frame buffer" );
         return ERROR;
       }
+      locked_time = get_clock_time();
     }
 
     // Send the FETCH command to read the memory buffer from the Archon backplane.
@@ -3789,7 +3819,7 @@ namespace Archon {
     switch (frame_type) {
       case Camera::FRAME_RAW:
         // Archon buffer base address
-        bufaddr   = this->frame.bufbase[this->frame.index] + this->frame.bufrawoffset[this->frame.index];
+        bufaddr   = this->frame.bufbase[this->frame.readbuf] + this->frame.bufrawoffset[this->frame.readbuf];
 
         // Calculate the number of blocks expected. image_memory is bytes per detector
         bufblocks = (unsigned int) floor( (this->camera_info.image_memory + BLOCK_LEN - 1 ) / BLOCK_LEN );
@@ -3797,7 +3827,7 @@ namespace Archon {
 
       case Camera::FRAME_IMAGE:
         // Archon buffer base address
-        bufaddr   = this->frame.bufbase[this->frame.index];
+        bufaddr   = this->frame.bufbase[this->frame.readbuf];
 
         // Calculate the number of blocks expected. image_memory is bytes per detector
         bufblocks =
@@ -3811,10 +3841,10 @@ namespace Archon {
         break;
     }
 
-    message.str(""); message << "will read " << std::dec << this->camera_info.image_memory << " bytes "
-                             << std::dec << bufblocks
-                             << " (0x" << std::uppercase << std::hex << bufblocks << ") blocks from bufaddr=0x" << bufaddr;
-    logwrite(function, message.str());
+//  message.str(""); message << "will read " << std::dec << this->camera_info.image_memory << " bytes "
+//                           << std::dec << bufblocks
+//                           << " (0x" << std::uppercase << std::hex << bufblocks << ") blocks from bufaddr=0x" << bufaddr;
+//  logwrite(function, message.str());
 
     // Dont't send fetch command in autofetch mode
     if (!this->is_autofetch) {
@@ -3832,7 +3862,7 @@ namespace Archon {
     //
     ptr_image = this->archon_buf;
     totalbytesread = 0;
-    std::cerr << "reading bytes: ";
+//  std::cerr << "reading bytes: ";
     for (block=0; block<bufblocks; block++) {
       // Disable polling in autofetch mode
       if (!this->is_autofetch) {
@@ -3864,7 +3894,7 @@ namespace Archon {
         auto now = std::chrono::steady_clock::now();             // check the time again
         std::chrono::duration<double> diff = now-start;          // calculate the duration
         if (diff.count() > 1) {                                  // break while loop if duration > 1 second
-          std::cerr << "\n";
+//        std::cerr << "\n";
           this->camera.log_error( function, "timeout waiting for data from Archon" );
           error = ERROR;
           break;                       // breaks out of while loop
@@ -3926,7 +3956,7 @@ namespace Archon {
         if ( (retval=this->archon.Read(ptr_image, (size_t)toread)) > 0 ) {
           bytesread += retval;         // this will get zeroed after each block
           totalbytesread += retval;    // this won't (used only for info purposes)
-          std::cerr << std::setw(10) << totalbytesread << "\b\b\b\b\b\b\b\b\b\b";
+//        std::cerr << std::setw(10) << totalbytesread << "\b\b\b\b\b\b\b\b\b\b";
           ptr_image += retval;         // advance pointer
         }
       } while (bytesread < BLOCK_LEN);
@@ -3939,7 +3969,7 @@ namespace Archon {
     this->archon_busy = false;
     this->archon_mutex.unlock();
 
-    std::cerr << std::setw(10) << totalbytesread << " complete\n";   // display progress on same line of std err
+//  std::cerr << std::setw(10) << totalbytesread << " complete\n";   // display progress on same line of std err
 
     // If we broke out of the for loop for an error then report incomplete read
     //
@@ -3949,20 +3979,55 @@ namespace Archon {
       logwrite( function, message.str() );
     }
 
+    // While the buffer is still locked, confirm that it still holds the frame
+    // that was selected. The Archon sets a buffer's frame number before it starts
+    // filling it, and does not overwrite a locked buffer, so an unchanged frame
+    // number means the data just read are that frame. A changed one means the
+    // buffer was reused before it was locked, and the data are discarded.
+    // This FRAME reply also serves as the first poll of the next wait_for_readout.
+    //
+    if ( error == NO_ERROR && !this->is_autofetch ) {
+      error = this->get_frame_status();
+      if ( error == NO_ERROR ) {
+        this->status_in_hand = true;
+        if ( this->frame.bufframen[ this->frame.readbuf ] != readframe ) {
+          this->frame_lost = true;
+          this->missed++;
+          message.str(""); message << "frame " << readframe << " in buffer " << bufready << " was overwritten before it was locked: "
+                                   << "buffer now holds frame " << this->frame.bufframen[ this->frame.readbuf ] << ". frame discarded";
+          this->camera.log_error( function, message.str() );
+        }
+      } else {
+        logwrite( function, "ERROR: unable to get frame status to verify the frame read" );
+      }
+    }
+
     // Unlock the frame buffer
     //
-    if (error == NO_ERROR) error = this->archon_cmd(UNLOCK);
+    if (error == NO_ERROR) error = this->archon_cmd( std::string(QUIET) + UNLOCK );   // not logged, sent for every frame read
 
     // On success, write the value to the log and return
     //
     if (error == NO_ERROR) {
-      message.str(""); message << "successfully read " << std::dec << totalbytesread << (frame_type==Camera::FRAME_RAW?" raw":" image")
-                               << " bytes (0x" << std::uppercase << std::hex << bufblocks << " blocks) from Archon controller";
-      logwrite(function, message.str());
+//    message.str(""); message << "successfully read " << std::dec << totalbytesread << (frame_type==Camera::FRAME_RAW?" raw":" image")
+//                             << " bytes (0x" << std::uppercase << std::hex << bufblocks << " blocks) from Archon controller";
+//    logwrite(function, message.str());
 
     } else {
         // Throw an error for any other errors
       logwrite( function, "ERROR: reading Archon camera data to memory!" );
+    }
+
+    // Now that the buffer is unlocked, report if more than a frame period passed
+    // between selecting this frame and locking its buffer, which risks losing it,
+    // and in which step the time went.
+    //
+    if ( period > 0 && locked_time > 0 && ( locked_time - this->found_time ) > period ) {
+      message.str(""); message << "frame " << readframe << " was locked " << std::fixed << std::setprecision(1)
+                               << ( locked_time - this->found_time ) * 1000. << " ms after it was found, more than the frame period of "
+                               << period * 1000. << " ms: " << ( prepared_time - this->found_time ) * 1000. << " ms to prepare the buffer, "
+                               << ( locked_time - prepared_time ) * 1000. << " ms to lock it";
+      this->camera.log_error( function, message.str() );
     }
     return error;
   }
@@ -4970,6 +5035,8 @@ namespace Archon {
       return ERROR;
     }
     this->lastframe = this->frame.bufframen[this->frame.index];     // save the last frame number acquired (wait_for_readout will need this)
+    this->missed = 0;                                               // no frames lost yet in this exposure
+    this->status_in_hand = false;                                   // the first wait polls fresh
 
     // frames per buffer for this mode (derived from PIXELCOUNT in set_camera_mode)
     //
@@ -5046,6 +5113,18 @@ namespace Archon {
 
     logwrite(function, message.str() );
 
+    // Publish lastfile whenever this function returns once the file is named,
+    // by any path, with how the sequence ended. It is declared before the
+    // FITS_file objects so that it runs after they have completed their files,
+    // and after idle_on_return so that it runs before state idle is published.
+    //
+    struct LastfileOnReturn {
+      Camera::StatusPublisher &status;
+      std::string file;                  // empty until the file is named
+      std::string seqstat = "ERROR";     // COMPLETE STOPPED SHORT TIMEOUT ERROR, as SEQSTAT
+      ~LastfileOnReturn() { if ( !file.empty() ) status.set( "lastfile", {{"file", file}, {"status", seqstat}} ); }
+    } lastfile_on_return{ this->camera.status };
+
     // Before creating an appropriate FITS_file object, declare a pointer
     // to each possible type, then use bitpix to instantiate the FITS_file
     // object for the needed type.
@@ -5095,6 +5174,24 @@ namespace Archon {
     if ( this->modemap[mode].subtract_reset && nseq - this->camera_info.num_pre_exposures > 1 )
       file_cds = std::make_unique<FITS_file<int32_t>>( ( this->camera.datacube() ? true : false ) );
 
+    // How the sequence ended, for SEQSTAT in every file of this exposure.
+    // A file not told otherwise reports ERROR.
+    //
+    auto set_seqstat = [&]( const std::string &stat ) {
+      lastfile_on_return.seqstat = stat;
+      if (file_float)      file_float->set_seqstat( stat );
+      if (file_long)       file_long->set_seqstat( stat );
+      if (file_short)      file_short->set_seqstat( stat );
+      if (file_ulong)      file_ulong->set_seqstat( stat );
+      if (file_ushort)     file_ushort->set_seqstat( stat );
+      if (file_cds)        file_cds->set_seqstat( stat );
+      if (file_float_unp)  file_float_unp->set_seqstat( stat );
+      if (file_long_unp)   file_long_unp->set_seqstat( stat );
+      if (file_short_unp)  file_short_unp->set_seqstat( stat );
+      if (file_ulong_unp)  file_ulong_unp->set_seqstat( stat );
+      if (file_ushort_unp) file_ushort_unp->set_seqstat( stat );
+    };
+
     // **********************************
     // *** initiate the exposure here ***
     // **********************************
@@ -5142,6 +5239,17 @@ namespace Archon {
       }
     } // end pre-exposure loop
 
+    int writtenframe = this->lastframe;                             // frame number of the last frame written, for FRAMEGAP
+    int firstframe   = this->lastframe + 1;                         // first frame of this exposure, for the summary
+
+    // One summary line for the exposure, in place of logging every frame
+    //
+    auto log_summary = [&]() {
+      message.str(""); message << "read " << frames_read << " of " << nframes << " frames, " << this->missed << " lost, "
+                               << "frames " << firstframe << " to " << writtenframe;
+      logwrite( function, message.str() );
+    };
+
     // get system time and Archon's timer after exposure starts
     // start_timer is used to determine when the exposure has ended, in wait_for_exposure()
     //
@@ -5166,6 +5274,7 @@ namespace Archon {
       return error;
     }
     this->camera_info.image_name = this->camera_info.fits_name.substr( this->camera_info.fits_name.find_last_of("/")+1 );
+    lastfile_on_return.file = this->camera_info.fits_name;          // from here on, lastfile is published on return
 
     this->add_filename_key();                                       // add filename to system keys database
 
@@ -5213,7 +5322,9 @@ namespace Archon {
     error = this->wait_for_readout();
 
     if ( error != NO_ERROR ) {
-      logwrite( function, "ERROR: waiting for readout" );
+      message.str(""); message << "ERROR: waiting for readout: received " << frames_read << " of " << nframes << " frames";
+      logwrite( function, message.str() );
+      set_seqstat( "TIMEOUT" );
       this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
       return error;
     }
@@ -5232,12 +5343,25 @@ namespace Archon {
       return error;
     }
 
-    this->camera.status.set( "frame", {{"frame", ++frames_read}, {"nframes", nframes}} );
+    if ( this->skipped || this->frame_lost ) {
+      if ( this->handle_missed_frames( mode, nseq ) != NO_ERROR ) {
+        log_summary();
+        set_seqstat( "STOPPED" );
+        this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
+        return ERROR;
+      }
+    }
 
-    // Always deinterlace first frame.
+    if ( !this->frame_lost ) {
+      this->camera.status.set( "frame", {{"frame", ++frames_read}, {"nframes", nframes}} );
+      this->camera_info.framegap = unp_info.framegap = this->camera_info.framenum - writtenframe - 1;
+      writtenframe = this->camera_info.framenum;
+    }
+
+    // Always deinterlace first frame, unless it was lost.
     // Write here only if save_unp is set.
     //
-    switch (camera_info.bitpix) {
+    if ( !this->frame_lost ) switch (camera_info.bitpix) {
       case FLOAT_IMG:
       case LONG_IMG:
       case ULONG_IMG: {
@@ -5266,14 +5390,12 @@ namespace Archon {
       }
       case USHORT_IMG: {
         if (!postproc_ushort) { logwrite(function, "ERROR PostProcess<ushort> object not initialized"); return ERROR; }
-        //  convert archon_buf to 16-bit unsigned
+        // archon_buf is already 16-bit unsigned, so de-interlace it directly, without a converted copy
         uint16_t* cbuf16 = reinterpret_cast<uint16_t*>(this->archon_buf);
-        uint16_t* typed_image = this->typed_convert_buffer<uint16_t,uint16_t>( cbuf16 );
         // de-interlace
-        postproc_ushort->deinterlace(typed_image, this->ring_index);
+        postproc_ushort->deinterlace(cbuf16, this->ring_index);
         // write unprocessed frame if requested
         if ( save_unp ) postproc_ushort->write_unp( unp_info, *file_ushort_unp, this->ring_index );
-        delete [] typed_image;
         break;
       }
     }
@@ -5352,7 +5474,9 @@ simplify for cryoscope *****/
         error = this->wait_for_readout();
 
         if ( error != NO_ERROR ) {
-          logwrite( function, "ERROR: waiting for readout" );
+          message.str(""); message << "ERROR: waiting for readout: received " << frames_read << " of " << nframes << " frames";
+          logwrite( function, message.str() );
+          set_seqstat( "TIMEOUT" );
           this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
           return error;
         }
@@ -5376,7 +5500,19 @@ simplify for cryoscope *****/
           return error;
         }
 
+        if ( this->skipped || this->frame_lost ) {
+          if ( this->handle_missed_frames( mode, nseq ) != NO_ERROR ) {
+            log_summary();
+            set_seqstat( "STOPPED" );
+            this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
+            return ERROR;
+          }
+          if ( this->frame_lost ) continue;                         // nothing to process or write for a lost frame
+        }
+
         this->camera.status.set( "frame", {{"frame", ++frames_read}, {"nframes", nframes}} );
+        this->camera_info.framegap = unp_info.framegap = this->camera_info.framenum - writtenframe - 1;
+        writtenframe = this->camera_info.framenum;
 
         // De-interlace each subsequent frame
         //
@@ -5427,11 +5563,9 @@ simplify for cryoscope *****/
           }
           case USHORT_IMG: {
             if (!postproc_ushort) { logwrite(function, "ERROR PostProcess<ushort> object not initialized"); return ERROR; }
-            // convert archon_buf to 16-bit unsigned <ushort> typed image
+            // archon_buf is already 16-bit unsigned, so de-interlace it directly, without a converted copy
             uint16_t* cbuf16 = reinterpret_cast<uint16_t*>(this->archon_buf);
-            uint16_t* typed_image = this->typed_convert_buffer<uint16_t,uint16_t>( cbuf16 );
-            // deinterlace that typed image
-            postproc_ushort->deinterlace(typed_image, this->ring_index);
+            postproc_ushort->deinterlace(cbuf16, this->ring_index);
             // perform CDS subtraction of signal - reset frames (subtract modes only)
             if ( this->modemap[mode].subtract_reset ) {
               int i = this->ring_index;
@@ -5443,7 +5577,6 @@ simplify for cryoscope *****/
 //          this->typed_write_frame( cdsframe, *file_ushort );
             // write the unprocessed frame if requested
             if ( save_unp ) postproc_ushort->write_unp( unp_info, *file_ushort_unp, this->ring_index );
-            delete [] typed_image;
             break;
           }
         }
@@ -5486,6 +5619,7 @@ if ( this->modemap[mode].subtract_reset ) {
         logwrite( function, "ERROR: unable to get frame status" );
         return ERROR;
       }
+      this->frame.readbuf = this->frame.index;                      // RAW reads the newest buffer
       error = this->camera.get_fitsname( this->camera_info.fits_name ); // Assemble the FITS filename
       if ( error != NO_ERROR ) {
         logwrite( function, "ERROR: couldn't validate fits filename" );
@@ -5505,6 +5639,7 @@ if ( this->modemap[mode].subtract_reset ) {
         this->camera.log_error( function, "couldn't open fits file" );
         return error;
       }
+      this->found_time = get_clock_time();
       error = read_frame();                    // For raw mode just read immediately
       this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
       this->camera.increment_imnum();          // increment image_num when fitsnaming == "number"
@@ -5526,6 +5661,10 @@ if ( this->modemap[mode].subtract_reset ) {
       error == NO_ERROR ? logwrite( function, message.str() ) : this->camera.log_error( function, message.str() );
     }
 
+    log_summary();
+
+    set_seqstat( error != NO_ERROR ? "ERROR" : ( this->missed ? "SHORT" : "COMPLETE" ) );
+
     // Complete the FITS file after processing all frames.
     // This closes the file(s) for any defined FITS_file object(s), and
     // shuts down the FITS engine, waiting for the queue to empty if needed.
@@ -5543,9 +5682,6 @@ if ( this->modemap[mode].subtract_reset ) {
     if (file_short_unp)  file_short_unp->complete();
     if (file_ulong_unp)  file_ulong_unp->complete();
     if (file_ushort_unp) file_ushort_unp->complete();
-
-    this->camera.status.set( "lastfile", {{"file", this->camera_info.fits_name},
-                                          {"status", ( error==NO_ERROR ? "COMPLETE" : "ERROR" )}} );
 
     // remember the cubeamps setting used for the last completed exposure
     // TODO revisit once region-of-interest is implemented
@@ -6711,7 +6847,7 @@ if ( this->modemap[mode].subtract_reset ) {
         break;
       }
     }  // end while (done == false && this->abort == false)
-    logwrite( function, "exposure complete" );
+//  logwrite( function, "exposure complete" );
 
     std::cerr << "\n";
 
@@ -6731,7 +6867,12 @@ if ( this->modemap[mode].subtract_reset ) {
    * @param  none
    * @return ERROR or NO_ERROR
    *
-   * This function polls the Archon frame status until a new frame is ready.
+   * This function polls the Archon frame status until the next frame in
+   * sequence, lastframe+1, is complete, and selects its buffer for read_frame.
+   * Frames are read in order, so a short delay in reading costs nothing as long
+   * as the frame is still in its buffer. If that frame is no longer in any
+   * buffer but newer frames are, it was overwritten before it could be read:
+   * the gap is added to this->missed and the oldest newer frame is selected.
    *
    */
   long Interface::wait_for_readout() {
@@ -6741,9 +6882,11 @@ if ( this->modemap[mode].subtract_reset ) {
     int currentframe=this->lastframe;
     bool done = false;
 
-    message.str("");
-    message << "waiting for new frame: current frame=" << this->lastframe << " current buffer=" << this->frame.index+1;
-    logwrite(function, message.str());
+    this->skipped = 0;                                            // frames passed over in this wait
+
+//  message.str("");
+//  message << "waiting for new frame: current frame=" << this->lastframe << " current buffer=" << this->frame.index+1;
+//  logwrite(function, message.str());
 
     // waittime is 10% over the specified readout time
     // and will be used to keep track of timeout errors
@@ -6775,6 +6918,8 @@ if ( this->modemap[mode].subtract_reset ) {
           done = true;
           break;
         }
+      } else if ( this->status_in_hand ) {
+        this->status_in_hand = false;                               // first poll is the reply read_frame got verifying the last frame
       } else {
         error = this->get_frame_status();
       }
@@ -6785,9 +6930,39 @@ if ( this->modemap[mode].subtract_reset ) {
         break;
       }
 
-      // get current frame number and check the status of its buffer
-      currentframe = this->frame.bufframen[this->frame.index];
-      if ( (currentframe != this->lastframe) && (this->frame.bufcomplete[this->frame.index]==1) ) {
+      // Among the complete buffers, find the next frame in sequence, and the
+      // oldest frame newer than that. Frames complete in order, so if a newer
+      // frame is complete but the next one is in no buffer, it was overwritten.
+      //
+      int nextframe = this->lastframe + 1;
+      int nextbuf   = -1;
+      int newerbuf  = -1;
+      for ( int bc=0; bc < Archon::nbufs; bc++ ) {
+        if ( this->frame.bufcomplete[bc] != 1 ) continue;
+        if ( this->frame.bufframen[bc] == nextframe ) nextbuf = bc;
+        else
+        if ( this->frame.bufframen[bc] > nextframe &&
+             ( newerbuf < 0 || this->frame.bufframen[bc] < this->frame.bufframen[newerbuf] ) ) newerbuf = bc;
+      }
+
+      if ( nextbuf >= 0 ) {
+        currentframe        = nextframe;
+        this->frame.readbuf = nextbuf;
+        this->found_time    = get_clock_time();
+        done  = true;
+        error = NO_ERROR;
+        break;
+      }
+
+      if ( newerbuf >= 0 ) {
+        currentframe        = this->frame.bufframen[newerbuf];
+        this->frame.readbuf = newerbuf;
+        this->found_time    = get_clock_time();
+        this->skipped       = currentframe - nextframe;
+        this->missed       += this->skipped;
+        message.str(""); message << "missed " << this->skipped << " frame(s): expected frame " << nextframe
+                                 << " but it was overwritten, oldest available is frame " << currentframe;
+        this->camera.log_error( function, message.str() );
         done  = true;
         error = NO_ERROR;
         break;
@@ -6818,21 +6993,13 @@ if ( this->modemap[mode].subtract_reset ) {
 
     } // end while (!done && !this->abort)
 
-    // After exiting while loop, one update to ensure accurate ASYNC message
-    // reporting of LINECOUNT.
+    // After exiting while loop, one ASYNC message reporting the LINECOUNT of
+    // the frame just found. That buffer is complete so its line count is final,
+    // and no further FRAME poll is needed before reading it.
     //
-
-    // don't run get_frame_status() in autofetch mode
-    if (!this->is_autofetch) {
-      if ( error == NO_ERROR ) {
-        error = this->get_frame_status();
-        if ( error != NO_ERROR ) {
-          logwrite( function, "ERROR: unable to get frame status" );
-          return error;
-        }
-        message.str(""); message << "LINECOUNT:" << this->frame.buflines[ this->frame.index ];
-        this->camera.async.enqueue( message.str() );
-      }
+    if ( !this->is_autofetch && error == NO_ERROR ) {
+      message.str(""); message << "LINECOUNT:" << this->frame.buflines[ this->frame.readbuf ];
+      this->camera.async.enqueue( message.str() );
     }
 
     if ( error != NO_ERROR ) {
@@ -6843,7 +7010,7 @@ if ( this->modemap[mode].subtract_reset ) {
     message.str(""); 
     message << "[DEBUG] lastframe=" << this->lastframe 
             << " currentframe=" << currentframe 
-            << " bufcomplete=" << this->frame.bufcomplete[this->frame.index];
+            << " bufcomplete=" << this->frame.bufcomplete[this->frame.readbuf];
     logwrite(function, message.str());
     #endif
     this->lastframe = currentframe;
@@ -6851,9 +7018,9 @@ if ( this->modemap[mode].subtract_reset ) {
     // On success, write the value to the log and return
     //
     if (!this->abort) {
-      message.str("");
-      message << "received currentframe: " << currentframe << " from buffer " << this->frame.index+1;
-      logwrite(function, message.str());
+//    message.str("");
+//    message << "received currentframe: " << currentframe << " from buffer " << this->frame.readbuf+1;
+//    logwrite(function, message.str());
       return NO_ERROR;
 
     } else if (this->abort) {
@@ -6868,6 +7035,132 @@ if ( this->modemap[mode].subtract_reset ) {
     }
   }
   /**************** Archon::Interface::wait_for_readout ***********************/
+
+
+  /***** Archon::Interface::stop_sequence *************************************/
+  /**
+   * @brief      stop the sequence of frames in progress and wait until it has stopped
+   * @return     ERROR | NO_ERROR
+   *
+   * Loading Expose=0 ends the sequence after the frame in progress, in modes
+   * that can be stopped (modeinfo_t is_stoppable). Frames start at a fixed
+   * period P, and BUFnTIMESTAMP is the time each frame started, on the same
+   * clock as TIMER. A frame appears in a frame buffer only when its first pixel
+   * is read, so a frame that is still skipping rows is not yet visible. The
+   * sequence has stopped when the newest frame to start is complete and more
+   * than P, plus a 10% margin, has passed since it started, because any
+   * further frame would have started by then.
+   *
+   */
+  long Interface::stop_sequence() {
+    std::string function = "Archon::Interface::stop_sequence";
+    std::stringstream message;
+    long error = NO_ERROR;
+
+    error = this->fast_set_parameter( this->exposeparam, 0 );
+    if ( error != NO_ERROR ) {
+      logwrite( function, "ERROR: could not load Expose=0 to stop the sequence" );
+      return error;
+    }
+    logwrite( function, "loaded Expose=0, waiting for the sequence to stop" );
+
+    double waittime;
+    try {
+      waittime = ceil( 1.1* this->camera.readout_time[0] );
+
+    } catch(std::out_of_range &) {
+      this->camera.log_error( function, "readout time for Archon not found from config file" );
+      return ERROR;
+    }
+    double clock_timeout = 0;                                     // set once the frame period is known
+
+    while ( true ) {
+      std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+
+      if ( this->get_frame_status() == ERROR ) {
+        logwrite( function, "ERROR: unable to get frame status" );
+        return ERROR;
+      }
+
+      // the newest and next-newest frames to start, complete or not
+      //
+      int newest = -1;
+      int older  = -1;
+      for ( int bc=0; bc < Archon::nbufs; bc++ ) {
+        if ( newest < 0 || this->frame.bufframen[bc] > this->frame.bufframen[newest] ) { older = newest; newest = bc; }
+        else
+        if ( older < 0  || this->frame.bufframen[bc] > this->frame.bufframen[older] )  older = bc;
+      }
+      int nstarts = this->frame.bufframen[newest] - this->frame.bufframen[older];
+      if ( nstarts < 1 ) {
+        this->camera.log_error( function, "fewer than two frames in the frame buffers: cannot determine the frame period" );
+        return ERROR;
+      }
+
+      uint64_t timer;
+      try {
+        timer = std::stoull( this->frame.timer, nullptr, 16 );
+
+      } catch ( ... ) {
+        message.str(""); message << "converting TIMER=" << this->frame.timer << " from FRAME";
+        this->camera.log_error( function, message.str() );
+        return ERROR;
+      }
+      uint64_t start  = this->frame.buftimestamp[newest];
+      uint64_t period = ( start - this->frame.buftimestamp[older] ) / nstarts;
+
+      if ( clock_timeout == 0 ) clock_timeout = get_clock_time() + waittime/1000. + 2.*period/(1000.*MSEC_TO_TICK);
+
+      if ( this->frame.bufcomplete[newest]==1 && timer > start && (timer - start) > (period + period/10) ) {
+        message.str(""); message << "sequence stopped after frame " << this->frame.bufframen[newest];
+        logwrite( function, message.str() );
+        return NO_ERROR;
+      }
+
+      if ( get_clock_time() > clock_timeout ) {
+        message.str(""); message << "timeout waiting for the sequence to stop. newest frame " << this->frame.bufframen[newest]
+                                 << " complete=" << this->frame.bufcomplete[newest];
+        this->camera.log_error( function, message.str() );
+        return ERROR;
+      }
+    }
+  }
+  /***** Archon::Interface::stop_sequence *************************************/
+
+
+  /***** Archon::Interface::handle_missed_frames ******************************/
+  /**
+   * @brief      stop or continue a sequence after frames were lost in the Archon
+   * @param[in]  mode  current observing mode
+   * @param[in]  nseq  reference to the number of frames still to read
+   * @return     ERROR when the sequence was stopped, NO_ERROR to continue
+   *
+   * Frames are lost when they are overwritten in the Archon before they can
+   * be read, either passed over by wait_for_readout (this->skipped) or found
+   * overwritten after reading (this->frame_lost). A mode that can be stopped is
+   * stopped, because the frames after a gap are no longer the sequence that was
+   * asked for. A mode that cannot be stopped runs to its last frame, and nseq
+   * is reduced by the frames passed over so that reading ends with the Archon.
+   *
+   */
+  long Interface::handle_missed_frames( const std::string &mode, int &nseq ) {
+    std::string function = "Archon::Interface::handle_missed_frames";
+    std::stringstream message;
+
+    if ( this->modemap[mode].is_stoppable ) {
+      message.str(""); message << "stopping sequence: " << this->missed << " frame(s) lost in mode " << mode;
+      this->camera.log_error( function, message.str() );
+      if ( this->stop_sequence() != NO_ERROR ) logwrite( function, "ERROR: sequence did not stop cleanly" );
+      return ERROR;
+    }
+
+    nseq -= this->skipped;
+    message.str(""); message << "continuing: mode " << mode << " cannot be stopped. " << this->missed
+                             << " frame(s) lost, " << ( nseq > 0 ? nseq : 0 ) << " still to read";
+    logwrite( function, message.str() );
+    return NO_ERROR;
+  }
+  /***** Archon::Interface::handle_missed_frames ******************************/
 
 
     /**************** Archon::Interface::hwait_for_readout ***********************/
@@ -7950,7 +8243,9 @@ if ( this->modemap[mode].subtract_reset ) {
    *
    */
   void Interface::set_frame_time( Camera::Information &info ) {
-    uint64_t timestamp = this->frame.buftimestamp[ this->frame.index ];
+    uint64_t timestamp = this->frame.buftimestamp[ this->frame.readbuf ];
+
+    info.framenum = this->frame.bufframen[ this->frame.readbuf ];
 
     // signed, in case the frame started before the exposure start was recorded
     //
