@@ -5113,6 +5113,18 @@ namespace Archon {
 
     logwrite(function, message.str() );
 
+    // Publish lastfile whenever this function returns once the file is named,
+    // by any path, with how the sequence ended. It is declared before the
+    // FITS_file objects so that it runs after they have completed their files,
+    // and after idle_on_return so that it runs before state idle is published.
+    //
+    struct LastfileOnReturn {
+      Camera::StatusPublisher &status;
+      std::string file;                  // empty until the file is named
+      std::string seqstat = "ERROR";     // COMPLETE STOPPED SHORT TIMEOUT ERROR, as SEQSTAT
+      ~LastfileOnReturn() { if ( !file.empty() ) status.set( "lastfile", {{"file", file}, {"status", seqstat}} ); }
+    } lastfile_on_return{ this->camera.status };
+
     // Before creating an appropriate FITS_file object, declare a pointer
     // to each possible type, then use bitpix to instantiate the FITS_file
     // object for the needed type.
@@ -5166,6 +5178,7 @@ namespace Archon {
     // A file not told otherwise reports ERROR.
     //
     auto set_seqstat = [&]( const std::string &stat ) {
+      lastfile_on_return.seqstat = stat;
       if (file_float)      file_float->set_seqstat( stat );
       if (file_long)       file_long->set_seqstat( stat );
       if (file_short)      file_short->set_seqstat( stat );
@@ -5229,6 +5242,14 @@ namespace Archon {
     int writtenframe = this->lastframe;                             // frame number of the last frame written, for FRAMEGAP
     int firstframe   = this->lastframe + 1;                         // first frame of this exposure, for the summary
 
+    // One summary line for the exposure, in place of logging every frame
+    //
+    auto log_summary = [&]() {
+      message.str(""); message << "read " << frames_read << " of " << nframes << " frames, " << this->missed << " lost, "
+                               << "frames " << firstframe << " to " << writtenframe;
+      logwrite( function, message.str() );
+    };
+
     // get system time and Archon's timer after exposure starts
     // start_timer is used to determine when the exposure has ended, in wait_for_exposure()
     //
@@ -5253,6 +5274,7 @@ namespace Archon {
       return error;
     }
     this->camera_info.image_name = this->camera_info.fits_name.substr( this->camera_info.fits_name.find_last_of("/")+1 );
+    lastfile_on_return.file = this->camera_info.fits_name;          // from here on, lastfile is published on return
 
     this->add_filename_key();                                       // add filename to system keys database
 
@@ -5323,6 +5345,7 @@ namespace Archon {
 
     if ( this->skipped || this->frame_lost ) {
       if ( this->handle_missed_frames( mode, nseq ) != NO_ERROR ) {
+        log_summary();
         set_seqstat( "STOPPED" );
         this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
         return ERROR;
@@ -5479,6 +5502,7 @@ simplify for cryoscope *****/
 
         if ( this->skipped || this->frame_lost ) {
           if ( this->handle_missed_frames( mode, nseq ) != NO_ERROR ) {
+            log_summary();
             set_seqstat( "STOPPED" );
             this->fits_file.close_file(this->camera.writekeys_when == "after", this->camera_info );
             return ERROR;
@@ -5637,11 +5661,7 @@ if ( this->modemap[mode].subtract_reset ) {
       error == NO_ERROR ? logwrite( function, message.str() ) : this->camera.log_error( function, message.str() );
     }
 
-    // One summary line for the exposure, in place of logging every frame
-    //
-    message.str(""); message << "read " << frames_read << " of " << nframes << " frames, " << this->missed << " lost, "
-                             << "frames " << firstframe << " to " << writtenframe;
-    logwrite( function, message.str() );
+    log_summary();
 
     set_seqstat( error != NO_ERROR ? "ERROR" : ( this->missed ? "SHORT" : "COMPLETE" ) );
 
@@ -5662,9 +5682,6 @@ if ( this->modemap[mode].subtract_reset ) {
     if (file_short_unp)  file_short_unp->complete();
     if (file_ulong_unp)  file_ulong_unp->complete();
     if (file_ushort_unp) file_ushort_unp->complete();
-
-    this->camera.status.set( "lastfile", {{"file", this->camera_info.fits_name},
-                                          {"status", ( error==NO_ERROR ? "COMPLETE" : "ERROR" )}} );
 
     // remember the cubeamps setting used for the last completed exposure
     // TODO revisit once region-of-interest is implemented
