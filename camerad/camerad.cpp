@@ -21,9 +21,12 @@ std::string log_tostderr = "true"; /// can be overridden by config file
 /** signal_handler ***********************************************************/
 /**
  * @fn     signal_handler
- * @brief  handles ctrl-C
+ * @brief  handles ctrl-C and SIGHUP
  * @param  int signo
  * @return nothing
+ *
+ * Called from the main thread when sigwait() returns a signal, not as an
+ * asynchronous signal handler, so it can lock mutexes, log, and wait.
  *
  */
 void signal_handler(int signo) {
@@ -38,9 +41,6 @@ void signal_handler(int signo) {
         case SIGHUP:
             logwrite(function, "caught SIGHUP");
             server.configure_controller();
-            break;
-        case SIGPIPE:
-            logwrite(function, "caught SIGPIPE");
             break;
         default:
             logwrite(function, "received unknown signal");
@@ -84,11 +84,17 @@ int main(int argc, char **argv) {
         Daemon::daemonize(Camera::DAEMON_NAME, cwd, "", "", "");
     }
 
-    // capture these signals
+    // capture these signals. They are blocked here, before any thread is
+    // started, so every thread inherits the mask and they are received only
+    // by sigwait() in the main thread at the end of main(). SIGPIPE is
+    // ignored, so a write to a closed socket returns an error instead.
     //
-    signal(SIGINT, signal_handler);
-    signal(SIGPIPE, signal_handler);
-    signal(SIGHUP, signal_handler);
+    sigset_t signals;
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGINT);
+    sigaddset(&signals, SIGHUP);
+    pthread_sigmask(SIG_BLOCK, &signals, nullptr);
+    signal(SIGPIPE, SIG_IGN);
 
     // check for "-f <filename>" command line option to specify config file
     //
@@ -309,7 +315,12 @@ int main(int argc, char **argv) {
     //
     Systemd::sd_notify_ready();
 
-    for (;;) pause(); // main thread suspends
+    // main thread waits for signals and handles them
+    //
+    for (;;) {
+        int signo;
+        if (sigwait(&signals, &signo) == 0) signal_handler(signo);
+    }
     return 0;
 }
 
