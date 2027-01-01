@@ -124,11 +124,11 @@ namespace Fitsd {
         std::vector<Keyword> keywords;     //!< in configuration file order
         std::vector<Bucket> buckets;       //!< one per InfluxDB bucket used
         std::vector<std::string> topics;   //!< unique MQTT topics used
-        std::mutex keywords_mutex;         //!< protects keywords against the MQTT thread
+        std::mutex keywords_mutex;         //!< protects keywords, shared by run() and the MQTT and InfluxDB threads
 
         std::mutex wakeup_mutex;           //!< protects is_new_message
-        std::condition_variable wakeup;    //!< signals that an MQTT message arrived
-        bool is_new_message;               //!< set by the MQTT thread, cleared by run()
+        std::condition_variable wakeup;    //!< signals that new samples arrived
+        bool is_new_message;               //!< set by the MQTT and InfluxDB threads, cleared by run()
 
         CURL* curl;                        //!< reused for every InfluxDB query
         struct mosquitto* mosq;            //!< MQTT client, nullptr if MQTT is not used
@@ -139,6 +139,7 @@ namespace Fitsd {
 
         long add_keyword(const std::string &param, const std::string &arg);
         void build_queries();
+        void run_influx();
         void query_influx();
         void query_bucket(Bucket &bucket);
         void render();

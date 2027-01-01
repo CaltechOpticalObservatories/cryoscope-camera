@@ -704,15 +704,24 @@ namespace Fitsd {
     /**
      * @brief      main loop, returns when is_running is cleared
      *
-     * Every cycle, query InfluxDB and write the file. In between, write the
-     * file again whenever an MQTT message arrives, so that MQTT keywords are
-     * current as soon as they change. Each write heartbeats the systemd
-     * watchdog, so a hung loop is restarted.
+     * Write the file every cycle, and again whenever an MQTT message arrives
+     * or the InfluxDB queries finish, so that keywords are current as soon as
+     * they change. InfluxDB is queried on its own thread because a query can
+     * take long enough to hold up an MQTT message. Each write heartbeats the
+     * systemd watchdog, so a hung loop is restarted.
      *
      */
     void Server::run() {
         using clock = std::chrono::system_clock;
         const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(this->cycle));
+
+        // the first query is made here so that the first file has the InfluxDB keywords
+        //
+        this->query_influx();
+
+        std::thread influx_thread;
+        if (!this->buckets.empty()) influx_thread = std::thread(&Server::run_influx, this);
+
         auto next = clock::now();
 
         while (this->is_running) {
@@ -723,7 +732,6 @@ namespace Fitsd {
                 this->is_mqtt_started = (mosquitto_reconnect_async(this->mosq) == MOSQ_ERR_SUCCESS);
             }
 
-            this->query_influx();
             this->render();
             Systemd::sd_notify_watchdog();
 
@@ -742,8 +750,43 @@ namespace Fitsd {
                 lock.lock();
             }
         }
+
+        if (influx_thread.joinable()) influx_thread.join();
     }
     /***** Fitsd::Server::run *************************************************/
+
+
+    /***** Fitsd::Server::run_influx ******************************************/
+    /**
+     * @brief      InfluxDB thread, queries every cycle and wakes run()
+     *
+     * Returns when is_running is cleared, which is checked once per cycle.
+     *
+     */
+    void Server::run_influx() {
+        using clock = std::chrono::system_clock;
+        const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(this->cycle));
+        auto next = clock::now() + period;
+
+        while (this->is_running) {
+            std::this_thread::sleep_until(next);
+            if (!this->is_running) break;
+
+            this->query_influx();
+
+            {
+            const std::lock_guard<std::mutex> lock(this->wakeup_mutex);
+            this->is_new_message = true;
+            this->wakeup.notify_one();
+            }
+
+            // after falling behind, start over rather than trying to catch up
+            //
+            next += period;
+            if (next < clock::now()) next = clock::now() + period;
+        }
+    }
+    /***** Fitsd::Server::run_influx ******************************************/
 
 
     /***** Fitsd::Server::connect_mqtt ****************************************/
