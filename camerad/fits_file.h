@@ -911,8 +911,9 @@ private:
                                  "Detector name or serial number");
       this->pFits->pHDU().addKey("PIXSCALE", camera_info.pixel_scale,
                                  "Pixel scale, in arcsec per pixel");
-      this->pFits->pHDU().addKey("FILENAME", filename, "File name");
-      this->pFits->pHDU().addKey("ORIGNAME", filename, "Original file name");
+      std::string finished_file { filename, 0, filename.rfind( this->in_process ) };
+      this->pFits->pHDU().addKey("FILENAME", finished_file, "File name");
+      this->pFits->pHDU().addKey("ORIGNAME", finished_file, "Original file name");
 
       // Only for files where reference subtraction is a meaningful distinction
       //
